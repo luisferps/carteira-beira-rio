@@ -2027,7 +2027,7 @@ async function gravaCreditoDev(auto){const D=window._DEV;if(!D||!D.dev){if(!auto
   else{fechaModal();alert('Devolução '+(ex?'atualizada':'gerada')+': '+brl(D.dev)+' em '+D.ps.length+' parcela(s). Aparece no contrato e no módulo Devoluções.')}}
 function modalDevolucao(){const CRD=C.eventos.find(e=>e.tipo==='credito')?.dados||{};const ls=pagoDevolucao(),pago=r2(ls.reduce((a,x)=>a+x.v,0)),meses=new Set(ls.map(x=>x.d.slice(0,7))).size;
   const enc=C.eventos.filter(e=>e.tipo==='encerramento').sort((a,b)=>String(b.data).localeCompare(String(a.data)))[0];
-  const h=new Date(C.hoje+'T12:00:00');h.setMonth(h.getMonth()+1);const venc=h.toISOString().slice(0,7)+'-15';
+  const v15=dt=>{const[y,m,d]=String(dt||C.hoje).slice(0,10).split('-').map(Number);const x=new Date(Date.UTC(y,m-1+(d<15?0:1),15));return x.toISOString().slice(0,10)};const venc=v15(enc?.data||C.hoje);
   const sec='background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px 20px',tit=t=>`<div style="font-size:12px;font-weight:700;letter-spacing:.6px;color:#64748b;text-transform:uppercase;margin-bottom:12px">${t}</div>`;
   const ist='width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:15px',lb=t=>`<label style="font-size:12px;color:#64748b;margin-bottom:4px;display:block">${t}</label>`;
   const g='display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px';
@@ -2055,7 +2055,8 @@ function modalDevolucao(){const CRD=C.eventos.find(e=>e.tipo==='credito')?.dados
     $('#dv_res').innerHTML=lin('Valor pago',brl(D.pago),{b:1})+lin(`(−) Multa de ${String(D.pm).replace('.',',')}%`,brl(R.multa),{cor:'#b91c1c'})+lin('(−) Corretagem',brl(D.corr),{cor:'#b91c1c'})+lin(`(−) Retenção de ${String(D.pr).replace('.',',')}%`,brl(R.ret),{cor:'#b91c1c'})+
       `<div style="display:flex;justify-content:space-between;gap:12px;padding:14px 0 4px;font-size:19px;font-weight:700;color:#15803d"><span>Valor a devolver</span><span>${brl(R.dev)}</span></div><div style="font-size:13px;color:#64748b">Total descontado: ${brl(r2(D.pago-R.dev))}</div>`;
     $('#dv_parc').innerHTML=R.dev?`<div style="padding:12px 14px;background:#f0fdf4;border-radius:10px"><div style="font-size:17px;font-weight:700">${R.ps.length} parcela${R.ps.length>1?'s':''} de ${brl(R.ps[0].v)}</div><div style="font-size:13px;color:#475569;margin-top:2px">${R.ps.length>1&&R.ps.at(-1).v!==R.ps[0].v?'última de '+brl(R.ps.at(-1).v)+' · ':''}de ${dbr(R.ps[0].venc)} a ${dbr(R.ps.at(-1).venc)}</div></div>`:'<div style="padding:12px 14px;background:#fef2f2;border-radius:10px;color:#b91c1c"><b>Nada a devolver:</b> os descontos passam do valor pago.</div>'};
-  document.querySelectorAll('#modal input,#modal select').forEach(x=>{x.oninput=at;x.onchange=at});at()}
+  document.querySelectorAll('#modal input,#modal select').forEach(x=>{x.oninput=at;x.onchange=at});
+  {let mexeu=!!CRD.primeira;$('#dv_vc').addEventListener('input',()=>mexeu=true);$('#dv_dt').addEventListener('change',()=>{if(!mexeu&&$('#dv_dt').value){$('#dv_vc').value=v15($('#dv_dt').value);at()}})}at()}
 
 /* diluição da dívida: parte do que o cliente devia foi somada às parcelas a vencer (não gera parcelas novas, só aumenta o valor delas) */
 function modalDiluicao(eid){const e=eid?C.eventos.find(x=>x.id==eid):null,d=e?.dados||{};const ja={};(d.itens||[]).forEach(i=>ja[i.titulo_id]=i.valor);
