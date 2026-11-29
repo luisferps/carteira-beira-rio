@@ -47,7 +47,7 @@
 .dtl.ok .dot{background:#16a34a}.dtl.no .dot{background:#dc2626}.dtl.no{border-color:#fecaca;background:#fffafa}
 .dtn{font-weight:600;color:#0f172a;font-size:13.5px}.dts{font-size:12px;color:#64748b;margin-top:1px}.dtl.no .dts{color:#b91c1c}
 .dta{display:flex;gap:5px;flex-wrap:wrap}.dta button{padding:4px 10px;font-size:12.5px;border-radius:6px}
-.dta .dv{background:#0f172a;color:#fff;border-color:#0f172a;font-weight:600}.dta .dv:hover{background:#1e293b}.dta .dd{padding:4px 8px}.dta .dn{color:#0b6e99}
+.dta .dv{background:#0f172a;color:#fff;border-color:#0f172a;font-weight:600}.dta .dv:hover{background:#1e293b}.dta .dd{font-weight:600}.dta .dn{color:#0b6e99}
 :root{--bg:#f6f7f9;--card:#fff;--tx:#16181d;--mut:#6b7280;--ln:#e3e6eb;--az:#29c5f6;--azd:#0b8fbf;
 --pg:#16a34a;--ac:#eab308;--ca:#4b5563;--at:#b91c1c;--ve:#ef4444;--fu:#d1d5db;--pa:#6fbf8a;--rp:#0d9488}
 body.assist [onclick^="modalCorrecao"],body.assist [onclick^="modalEvento"],body.assist [onclick^="modalCredito"],body.assist [onclick^="modalRepact"],body.assist [onclick^="modalDevolucao"],body.assist [onclick^="fechar()"],body.assist [onclick^="reabrir"],body.assist [onclick^="puxarDesc"],body.assist [onclick^="apagar("],body.assist [onclick^="marca("],body.assist .ficha [onclick^="modalTitulo("],body.assist [onclick^="togCob"],body.assist [onclick^="syncBoletos"],body.assist [onclick^="excluiSobras"],body.assist [onclick^="vinculaBol"],body.assist [onclick^="passaCob"]{display:none!important}
@@ -878,10 +878,10 @@ async function docsDoCliente(c,d){const el=$('#cl_docs');if(!el)return;if(typeof
     const tile=x=>{const A=ar(x.ch),c2=ck(x.ch),ok=A.length||c2?.status==='ok',disp=c2?.status==='dispensado',opc=x.ch==='contrato_validacao_assinatura';
       const st=A.length?`${A.length} arquivo${A.length>1?'s':''}`:ok?'Tem (físico / outra pasta)':disp?'Não precisa':opc?'Opcional':'Falta';
       return `<div class="dtl ${ok?'ok':disp||opc?'nt':'no'}"><div class="dth"><span class="dot"></span><div style="flex:1;min-width:0"><div class="dtn">${esc(x.l)}</div><div class="dts">${st}</div></div></div>
-       <div class="dta">${A.map((a,j)=>`<button class="dv" onclick="abreDoc(${a.id})" title="${esc(a.nome||'arquivo')}">Ver${A.length>1?' '+(j+1):''}</button><button class="dd" onclick="baixaDoc(${a.id})" title="Baixar ${esc(a.nome||'')}">⬇</button>`).join('')}<button class="dn" onclick="anexaDocCli('${k.numero}','${x.ch}',${c.id})" title="Anexar arquivo">${A.length?'+':'+ Anexar'}</button></div></div>`};
+       <div class="dta">${A.map((a,j)=>`<button class="dv" onclick="abreDoc(${a.id})" title="${esc(a.nome||'arquivo')}">Ver${A.length>1?' '+(j+1):''}</button><button class="dd" onclick="baixaDoc(${a.id})" title="Baixar ${esc(a.nome||'')}">Baixar</button>`).join('')}<button class="dn" onclick="anexaDocCli('${k.numero}','${x.ch}',${c.id})" title="Anexar arquivo">${A.length?'+ Outro':'+ Anexar'}</button></div></div>`};
     const tot=D.arquivos.length;
     out.push(`<div class="dbl"><div class="dbh"><div style="flex:1"><b>Contrato ${k.numero}</b> <span class="mut" style="font-size:13px">Quadra ${esc(k.quadra)} · Lote ${esc(k.lote)}</span>${p?.cessionario?' <span class="bdg wa">cessionário</span>':''}</div>
-      ${tot?`<button onclick="baixaTodosDe('${k.numero}')">⬇ Baixar todos (${tot})</button>`:''}<button onclick="abreDocsDe('${k.numero}')">Gerenciar</button></div>
+      ${tot?`<button onclick="baixaTodosDe('${k.numero}')">Baixar todos (${tot})</button>`:''}<button onclick="abreDocsDe('${k.numero}')">Gerenciar</button></div>
       <div class="dsl">Do contrato</div><div class="dgr">${D.itens_contrato.map(([ch,l])=>tile({ch,l})).join('')}</div>
       <div class="dsl">De ${esc(nome(d.nome).split(' ')[0])}</div>${p?`<div class="dgr">${itens.map(tile).join('')}</div>`:'<div class="mut" style="font-size:13px">Este cliente não aparece entre os compradores deste contrato. Abra "Gerenciar" para ver os documentos de quem está no contrato.</div>'}</div>`)});
   el.innerHTML=out.join('')||'<div class="mut">Não consegui ler os documentos.</div>'}
