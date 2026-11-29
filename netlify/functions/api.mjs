@@ -1946,7 +1946,9 @@ async function relatorioCobranca(url) {
       coalesce((select novo_valor from corr where corr.contrato=t.contrato and corr.grupo=t.grupo and corr.a_partir<=t.numero order by corr.a_partir desc limit 1), t.valor_face) valor,
       (pg.titulo_id is not null) pago, pg.em pago_em, pg.v pago_v, ac.em reneg_em,
       (select coalesce(min(e.data)::text,'1900-01-01') from carteira.eventos e join carteira.titulos t0 on t0.id=e.a_partir_titulo where e.contrato=t.contrato and e.conferente='luis' and e.tipo='encerramento' and t.grupo<>'acordo' and t.vencimento >= t0.vencimento having count(*)>0) enc_em,
-      (t.grupo='acordo' and exists (select 1 from carteira.acordos a2 where a2.id=t.acordo_id and coalesce(a2.tipo,'')<>'repactuacao' and cardinality(a2.titulos_origem)=1 and (select count(*) from carteira.titulos t2 where t2.acordo_id=a2.id)=1)) ac_um
+      (t.grupo='acordo' and exists (select 1 from carteira.acordos a2 where a2.id=t.acordo_id and coalesce(a2.tipo,'')<>'repactuacao' and cardinality(a2.titulos_origem)=1 and (select count(*) from carteira.titulos t2 where t2.acordo_id=a2.id)=1)) ac_um,
+      exists (select 1 from carteira.eventos e join carteira.titulos t0 on t0.id=e.a_partir_titulo where e.contrato=t.contrato and e.conferente='luis' and e.tipo='encerramento'
+              and not exists (select 1 from carteira.titulos t3 where t3.contrato=t.contrato and (t3.conferente is null or t3.conferente='luis') and t3.grupo<>'acordo' and t3.vencimento < t0.vencimento)) desfeito
     from carteira.titulos t left join carteira.acordos a on a.id=t.acordo_id left join pg on pg.titulo_id=t.id left join ac on ac.tid=t.id
     where (t.conferente is null or t.conferente='luis') and t.vencimento < $1::date
       and exists (select 1 from carteira.fechamentos f where f.contrato=t.contrato and f.conferente='luis')
@@ -1954,7 +1956,7 @@ async function relatorioCobranca(url) {
   /* cada parcela fica em atraso do dia seguinte ao vencimento (e) até o dia em que saiu (x): pagou, renegociou ou o contrato foi encerrado */
   const P = [];
   for (const t of T) {
-    if (entradaAcordo(t)) continue;
+    if (entradaAcordo(t) || t.desfeito) continue; /* venda desfeita desde a primeira parcela não é inadimplência */
     const e = somaDia(t.vencimento, 1);
     const saidas = [[t.pago ? (t.pago_em || t.vencimento) : null, 'pago'], [t.reneg_em, 'reneg'], [t.enc_em, 'enc']].filter(s => s[0]).sort((a, b) => a[0].localeCompare(b[0]));
     const [x, como] = saidas[0] || [null, null];
