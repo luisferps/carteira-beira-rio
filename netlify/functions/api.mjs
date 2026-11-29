@@ -1934,9 +1934,71 @@ export async function cobrancaAutomatica(devolveDividas = false) {
   }
   return devolveDividas ? D0 : { ok: true };
 }
+/* relatório mensal de inadimplência: refaz, mês a mês, quanto estava em atraso, quanto entrou, quanto foi pago, renegociado ou encerrado (valor das parcelas, sem encargos) */
+const somaDia = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+async function relatorioCobranca(url) {
+  const hoje = hojeBR();
+  const T = await ajustaValores(await q(`
+    with pg as (select titulo_id, min(coalesce(confirmada_em, saque_em, vencimento_boleto))::text em, sum(valor_pago)::numeric v from carteira.pagamentos where conferente='luis' group by titulo_id),
+         ac as (select o.id tid, min(a.data_acordo)::text em from carteira.acordos a, unnest(a.titulos_origem) o(id) where a.conferente='luis' group by o.id),
+         corr as (select distinct on (contrato, grupo, a_partir) contrato, grupo, a_partir, novo_valor from carteira.correcoes where conferente='luis' order by contrato, grupo, a_partir, id desc)
+    select t.id, t.contrato, t.grupo, t.numero, t.total, t.vencimento::text vencimento, t.valor_face, a.data_acordo::text inicio_acordo, to_jsonb(a)->'reajustes_anuais' reajustes_anuais,
+      coalesce((select novo_valor from corr where corr.contrato=t.contrato and corr.grupo=t.grupo and corr.a_partir<=t.numero order by corr.a_partir desc limit 1), t.valor_face) valor,
+      (pg.titulo_id is not null) pago, pg.em pago_em, pg.v pago_v, ac.em reneg_em,
+      (select coalesce(min(e.data)::text,'1900-01-01') from carteira.eventos e join carteira.titulos t0 on t0.id=e.a_partir_titulo where e.contrato=t.contrato and e.conferente='luis' and e.tipo='encerramento' and t.grupo<>'acordo' and t.vencimento >= t0.vencimento having count(*)>0) enc_em,
+      (t.grupo='acordo' and exists (select 1 from carteira.acordos a2 where a2.id=t.acordo_id and coalesce(a2.tipo,'')<>'repactuacao' and cardinality(a2.titulos_origem)=1 and (select count(*) from carteira.titulos t2 where t2.acordo_id=a2.id)=1)) ac_um
+    from carteira.titulos t left join carteira.acordos a on a.id=t.acordo_id left join pg on pg.titulo_id=t.id left join ac on ac.tid=t.id
+    where (t.conferente is null or t.conferente='luis') and t.vencimento < $1::date
+      and exists (select 1 from carteira.fechamentos f where f.contrato=t.contrato and f.conferente='luis')
+      and not exists (select 1 from carteira.conferencia_titulo s where s.titulo_id=t.id and s.conferente='luis' and s.situacao='cancelada')`, [hoje]));
+  /* cada parcela fica em atraso do dia seguinte ao vencimento (e) até o dia em que saiu (x): pagou, renegociou ou o contrato foi encerrado */
+  const P = [];
+  for (const t of T) {
+    if (entradaAcordo(t)) continue;
+    const e = somaDia(t.vencimento, 1);
+    const saidas = [[t.pago ? (t.pago_em || t.vencimento) : null, 'pago'], [t.reneg_em, 'reneg'], [t.enc_em, 'enc']].filter(s => s[0]).sort((a, b) => a[0].localeCompare(b[0]));
+    const [x, como] = saidas[0] || [null, null];
+    if (x && x <= e) continue; /* pago no prazo (ou até o dia seguinte): nunca ficou em atraso */
+    P.push({ c: t.contrato, v: R2(+t.valor || 0), e, x, como, pv: +t.pago_v || 0, venc: t.vencimento, ac: t.grupo === 'acordo' });
+  }
+  const K = Object.fromEntries((await q(`select c.numero, c.quadra, c.lote, coalesce((select e.dados->>'novos_titulares' from carteira.eventos e where e.contrato=c.numero and e.conferente='luis' and e.tipo='cessao' and coalesce(e.dados->>'novos_titulares','')<>'' order by e.data desc nulls last, e.id desc limit 1),
+      (select nullif(string_agg(x->>'nome', ' e ' order by o), '') from jsonb_array_elements(case when jsonb_typeof(c.compradores)='array' then c.compradores else '[]'::jsonb end) with ordinality as j(x,o)), c.nome_planilha) titular from carteira.contratos c`)).map(k => [k.numero, k]));
+  const casos = await q(`select contrato, (criado_em at time zone 'America/Sao_Paulo')::date::text ini, (encerrado_em at time zone 'America/Sao_Paulo')::date::text fim from carteira.cobranca_casos`);
+  const naCampanha = (c, d) => casos.some(k => k.contrato === c && k.ini <= d && (!k.fim || k.fim >= d));
+  const pagos = await q(`select t.contrato, coalesce(g.confirmada_em, g.saque_em, g.vencimento_boleto)::text d, g.valor_pago::numeric v, t.grupo from carteira.pagamentos g join carteira.titulos t on t.id=g.titulo_id where g.conferente='luis' and coalesce(g.confirmada_em, g.saque_em, g.vencimento_boleto) is not null`);
+  const acordos = await q(`select contrato, data_acordo::text d, valor_acordado::numeric v, tipo from carteira.acordos where conferente='luis'`);
+  const divida = d => { const M = {}; for (const p of P) if (p.e <= d && (!p.x || p.x > d)) { const m = M[p.c] || (M[p.c] = { v: 0, n: 0, dias: 0 }); m.v = R2(m.v + p.v); m.n++; m.dias = Math.max(m.dias, Math.round((new Date(d) - new Date(p.venc)) / 864e5)) } return M; };
+  const mesAtual = hoje.slice(0, 7), desde = /^\d{4}-\d{2}$/.test(url.searchParams.get('desde') || '') ? url.searchParams.get('desde') : (() => { const x = new Date(hoje + 'T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() - 11); return x.toISOString().slice(0, 7); })();
+  const meses = []; for (let m = desde; m <= mesAtual;) { meses.push(m); const x = new Date(m + '-15T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() + 1); m = x.toISOString().slice(0, 7); }
+  const so = url.searchParams.get('mes');
+  const calc = mes => {
+    const d0 = somaDia(mes + '-01', -1), x = new Date(mes + '-15T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() + 1); let d1 = somaDia(x.toISOString().slice(0, 7) + '-01', -1); if (d1 > hoje) d1 = hoje;
+    const A = divida(d0), B = divida(d1), em = d => d > d0 && d <= d1;
+    const r = { mes, d0, d1, ini: 0, fim: 0, entrou: 0, entrou_ac: 0, pago: 0, pago_v: 0, reneg: 0, enc: 0, ctr_ini: Object.keys(A).length, ctr_fim: Object.keys(B).length, faixas: { '1 a 30 dias': [0, 0], '31 a 60 dias': [0, 0], '61 a 90 dias': [0, 0], '91 a 180 dias': [0, 0], 'Mais de 180 dias': [0, 0] } };
+    const det = {};
+    const D = c => det[c] || (det[c] = { contrato: c, quadra: K[c]?.quadra, lote: K[c]?.lote, titular: K[c]?.titular, ini: A[c]?.v || 0, fim: B[c]?.v || 0, entrou: 0, pago: 0, pago_v: 0, reneg: 0, enc: 0, pago_total: 0, acordo: 0 });
+    for (const c in A) { r.ini = R2(r.ini + A[c].v); D(c) }
+    for (const c in B) { r.fim = R2(r.fim + B[c].v); D(c); const dd = B[c].dias, f = dd <= 30 ? '1 a 30 dias' : dd <= 60 ? '31 a 60 dias' : dd <= 90 ? '61 a 90 dias' : dd <= 180 ? '91 a 180 dias' : 'Mais de 180 dias'; r.faixas[f][0] = R2(r.faixas[f][0] + B[c].v); r.faixas[f][1]++ }
+    for (const p of P) {
+      if (em(p.e) && (!p.x || p.x > p.e)) { r.entrou = R2(r.entrou + p.v); if (p.ac) r.entrou_ac = R2(r.entrou_ac + p.v); D(p.c).entrou = R2(D(p.c).entrou + p.v) }
+      if (p.x && em(p.x) && p.x > p.e) { const k = p.como === 'pago' ? 'pago' : p.como; r[k] = R2(r[k] + p.v); D(p.c)[k] = R2(D(p.c)[k] + p.v); if (k === 'pago') { r.pago_v = R2(r.pago_v + p.pv); D(p.c).pago_v = R2(D(p.c).pago_v + p.pv) } }
+    }
+    r.novos_ctr = Object.keys(B).filter(c => !A[c]).length; r.sairam_ctr = Object.keys(A).filter(c => !B[c]).length;
+    const cIni = casos.filter(k => k.ini <= d1 && (!k.fim || k.fim > d1));
+    r.campanha = { abertos: cIni.length, entraram: casos.filter(k => em(k.ini)).length, sairam: casos.filter(k => k.fim && em(k.fim)).length, divida: R2(cIni.reduce((s, k) => s + (B[k.contrato]?.v || 0), 0)), recebido: 0, acordos: 0, acordos_n: 0 };
+    for (const g of pagos) if (em(g.d)) { if (naCampanha(g.contrato, g.d)) r.campanha.recebido = R2(r.campanha.recebido + +g.v); if (det[g.contrato]) det[g.contrato].pago_total = R2(det[g.contrato].pago_total + +g.v) }
+    for (const a of acordos) if (em(a.d)) { if (naCampanha(a.contrato, a.d)) { r.campanha.acordos = R2(r.campanha.acordos + +a.v); r.campanha.acordos_n++ } D(a.contrato).acordo = R2(D(a.contrato).acordo + +a.v) }
+    r.acordos_total = R2(acordos.filter(a => em(a.d)).reduce((s, a) => s + +a.v, 0)); r.acordos_total_n = acordos.filter(a => em(a.d)).length;
+    if (so) r.contratos = Object.values(det).map(x => ({ ...x, campanha: casos.some(k => k.contrato === x.contrato && k.ini <= d1 && (!k.fim || k.fim >= d0)) })).sort((a, b) => b.fim - a.fim || b.ini - a.ini);
+    return r;
+  };
+  if (so) return json(calc(so));
+  return json({ hoje, desde, meses: meses.map(calc) });
+}
 async function rotasCobranca(p, m, body, url, real) {
   if (p[0] !== 'cobranca') return null;
   await garanteCobranca();
+  if (p[1] === 'relatorio' && m === 'GET') return relatorioCobranca(url);
   const quem = ATOR || real;
   if (p[1] === 'painel' && m === 'GET') {
     const D = await cobrancaAutomatica(true);
