@@ -10,21 +10,31 @@ export function preparaArquivoOneDrive(q) {
     const {contrato,rascunho,chave,nome}=b;
     if (!/^\d{4}$/.test(contrato) || typeof chave!=='string' || typeof nome!=='string' || nome.length>240)
       throw Object.assign(new Error('Dados do anexo incompletos.'),{status:400});
-    const parte=/^p([0-3])_/.exec(chave);
+    const parte=/^p(\d+)_/.exec(chave);
     let dados;
     if (rascunho) {
       if (!chaveRascunhoCompra(rascunho) || !/^\d{1,3}$/.test(b.imovel?.quadra) || !/^\d{1,3}[a-z]?$/i.test(b.imovel?.lote))
         throw Object.assign(new Error('Quadra e lote inválidos.'),{status:400});
       dados=b.imovel;
     } else {
-      [dados]=await q('select quadra,lote,compradores from carteira.contratos where numero=$1',[contrato]);
+      [dados]=await q(`select c.quadra,c.lote,c.compradores,${NT_SQL} nt from carteira.contratos c where c.numero=$1`,[contrato]);
       if(!dados) throw Object.assign(new Error('Contrato não encontrado.'),{status:404});
     }
-    const comprador=rascunho ? (parte ? dados.comprador : null) : dados.compradores?.[parte?+parte[1]:0]?.nome;
+    const comprador=rascunho ? (parte ? dados.comprador : null) : (pessoasDoContrato(dados.compradores,dados.nt).find(x=>x.i===(parte?+parte[1]:0))||dados.compradores?.[0])?.nome;
     const destino=destinoArquivo({chave,nome,numero:contrato,quadra:dados.quadra,lote:dados.lote,comprador});
     return {destino,contexto:{contrato,rascunho:rascunho||null,chave,nome}};
   };
 }
+/* quem precisa ter documento hoje: os compradores do contrato ou, se houve cessão, os cessionários (índices a partir de 10 para não misturar com os anexos dos compradores originais) */
+function pessoasDoContrato(compradores, nt) {
+  const orig = (Array.isArray(compradores) ? compradores : []).map((x, i) => ({ i, nome: x.nome, cpf: String(x.cpf || '').replace(/\D/g, '') || null }));
+  const novos = String(nt || '').split(/\s+e\s+|,|;/).map(x => x.trim()).filter(Boolean);
+  if (!novos.length) return orig;
+  const nm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return [...novos.map((nome, j) => { const o = orig.find(x => nm(x.nome) === nm(nome)); return o ? { ...o } : { i: 10 + j, nome, cpf: null, cessionario: true }; }),
+    ...orig.filter(o => !novos.some(n => nm(n) === nm(o.nome))).map(o => ({ ...o, cedente: true }))];
+}
+const NT_SQL = `(select e.dados->>'novos_titulares' from carteira.eventos e where e.contrato=c.numero and e.tipo='cessao' and coalesce(e.dados->>'novos_titulares','')<>'' order by e.data desc nulls last, e.id desc limit 1)`;
 export function criaDocumentos({ q, json, log, verificaTermo, infoCadeia, onedrive }) {
   let ok = false;
   async function garante() {
@@ -40,7 +50,7 @@ export function criaDocumentos({ q, json, log, verificaTermo, infoCadeia, onedri
     await garante();
     try {
       if (p[0] === 'documentos' && p[1] === 'pendencias' && m === 'GET') {
-        const cts = await q(`select c.numero, c.quadra, c.lote, c.compradores, c.fonte from carteira.contratos c
+        const cts = await q(`select c.numero, c.quadra, c.lote, c.compradores, c.fonte, ${NT_SQL} nt from carteira.contratos c
                              where not exists (select 1 from carteira.eventos e where e.contrato=c.numero and e.tipo='encerramento' and e.conferente='luis') order by c.numero`);
         const ck = await q(`select contrato, chave, status from carteira.doc_check`);
         const ar = await q(`select contrato, chave, count(*)::int n, bool_or(verificacao->>'inclui_cpf'='true') inclui_cpf
@@ -51,7 +61,7 @@ export function criaDocumentos({ q, json, log, verificaTermo, infoCadeia, onedri
           if (x.inclui_cpf) A[x.contrato + '|' + x.chave.replace(/_rg$/,'_cpf')] = x.n;
         }
         const out = cts.map(c => {
-          const pes = (Array.isArray(c.compradores) ? c.compradores : []).map((x, i) => ({ i, nome: x.nome }));
+          const pes = pessoasDoContrato(c.compradores, c.nt).filter(x => !x.cedente);
           const chaves = [...ITENS_CONTRATO.map(([k, l]) => ({ k, l })), ...pes.flatMap(pp => itensPessoa(c.fonte).map(([k, l]) => ({ k: `p${pp.i}_${k}`, l: `${l} — ${pp.nome}` })))];
           const falta = chaves.filter(x => !(K[c.numero + '|' + x.k] === 'ok' || A[c.numero + '|' + x.k]) && K[c.numero + '|' + x.k] !== 'dispensado');
           return { contrato: c.numero, quadra: c.quadra, lote: c.lote, titular: pes.map(x => x.nome).join(' e '), total: chaves.length, falta: falta.map(x => x.l), marcados: chaves.filter(x => K[c.numero + '|' + x.k] || A[c.numero + '|' + x.k]).length };
@@ -60,7 +70,7 @@ export function criaDocumentos({ q, json, log, verificaTermo, infoCadeia, onedri
       }
       if (p[0] === 'documentos' && m === 'GET' && p[1] !== 'cadeia') {
         const n = url.searchParams.get('contrato');
-        const [c] = await q(`select numero, compradores, fonte from carteira.contratos where numero=$1`, [n]);
+        const [c] = await q(`select c.numero, c.compradores, c.fonte, ${NT_SQL} nt from carteira.contratos c where c.numero=$1`, [n]);
         if (/^(compra-rascunho|venda-excluida):/.test(n || '')) return json({ erro:'Contrato não encontrado' }, 404);
         const arquivos = await q(`select id, chave, nome, mime, tamanho, por, enviado_em, verificacao from carteira.documentos where contrato=$1 order by enviado_em`, [n]);
         const itens_contrato = [...ITENS_CONTRATO];
@@ -71,7 +81,7 @@ export function criaDocumentos({ q, json, log, verificaTermo, infoCadeia, onedri
         if (arquivos.some(a => a.chave === 'pacote_original')) itens_contrato.push(['pacote_original','PDF original do envio']);
         for(const a of arquivos.filter(x=>/^termo_(word|pdf)_/.test(x.chave)))
           if(!itens_contrato.some(([k])=>k===a.chave)) itens_contrato.push([a.chave,'Termo '+a.chave.split('_').slice(2).join('_')+(a.chave.startsWith('termo_pdf')?' (PDF)':' (Word)')]);
-        return json({ itens_contrato, itens_pessoa: itensPessoa(c?.fonte), pessoas: (Array.isArray(c?.compradores) ? c.compradores : []).map((x, i) => ({ i, nome: x.nome, cpf: String(x.cpf || '').replace(/\D/g, '') || null })),
+        return json({ itens_contrato, itens_pessoa: itensPessoa(c?.fonte), pessoas: pessoasDoContrato(c?.compradores, c?.nt),
           check: await q(`select chave, status, obs, por, em from carteira.doc_check where contrato=$1`, [n]),
           arquivos });
       }
