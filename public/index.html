@@ -797,8 +797,13 @@ function desenhaClientes(){
   const T=CLI.map(c=>{const d=cliDados(c);return{c,d,f:docsFaltaCli(c,d),at:c.contratos.some(k=>k.atual)}});
   const passa=(x,F)=>F==='ativos'?x.at:F==='semtel'?!x.d.tel.length:F==='docfalta'?!!(x.f&&x.f.length):F==='docok'?!!(x.f&&!x.f.length):F==='semctr'?!x.c.contratos.length:true;
   const cnt=F=>T.filter(x=>passa(x,F)).length;
-  let L=T.filter(x=>passa(x,CLIF)).filter(({c,d})=>{if(!q)return true;const t=(d.nome+' '+d.em.map(x=>x.v).join(' ')+' '+c.contratos.map(k=>`q${k.quadra} l${k.lote} q${k.quadra}l${k.lote}`).join(' ')).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
-    return q.split(/\s+/).every(w=>t.includes(w))||(qd.length>=3&&(digs(d.cpf).includes(qd)||d.tel.some(x=>digs(x.v).includes(qd))||c.contratos.some(k=>k.numero.includes(qd.padStart(4,'0')))))});
+  const ws=q.replace(/\b([ql])\s+(\d)/g,'$1$2').replace(/\bq(\d+)l(\d+)\b/g,'q$1 l$2').split(/\s+/).filter(Boolean),soDig=!/[a-z]/.test(q);
+  let L=T.filter(x=>passa(x,CLIF)).filter(({c,d})=>{if(!q)return true;
+    if(soDig)return qd.length>=3&&(digs(d.cpf).includes(qd)||d.tel.some(x=>digs(x.v).includes(qd))||c.contratos.some(k=>k.numero.includes(qd.padStart(4,'0'))));
+    const t=(d.nome+' '+d.em.map(x=>x.v).join(' ')).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+    const ql=ws.filter(w=>/^[ql]\d+$/.test(w)),tx=ws.filter(w=>!/^[ql]\d+$/.test(w));
+    if(!tx.every(w=>t.includes(w)||(/^\d{3,}$/.test(w)&&(digs(d.cpf).includes(w)||c.contratos.some(k=>k.numero.includes(w))))))return false;
+    return !ql.length||c.contratos.some(k=>ql.every(w=>+w.slice(1)===+(w[0]==='q'?k.quadra:k.lote)))});
   const sem=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
   const lt=c=>{const k=c.contratos.find(k=>k.atual)||c.contratos[0];return k?String(k.quadra).padStart(3,'0')+String(k.lote).padStart(3,'0'):'zzz'};
   const V={nome:x=>sem(x.d.nome),cpf:x=>digs(x.d.cpf)||'z',tel:x=>x.d.tel[0]?digs(x.d.tel[0].v):'z',email:x=>x.d.em[0]?.v||'z',lote:x=>lt(x.c),ctr:x=>(x.c.contratos.find(k=>k.atual)||x.c.contratos[0])?.numero||'zzzz',doc:x=>x.f==null?999:x.f.length};
