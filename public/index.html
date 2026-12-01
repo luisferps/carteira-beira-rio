@@ -2297,7 +2297,7 @@ async function pdfAcBlob(){
     const marca=await new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=location.origin+'/acerto-marca-n.png'});
     const {jsPDF}=window.jspdf,pdf=new jsPDF({unit:'mm',format:'a4',compress:true}),mmpx=186/W;let pag=0;
     const pagina=(cv,y0,y1,esc)=>{if(pag++)pdf.addPage();const c=document.createElement('canvas'),hs=Math.round((y1-y0)*esc);c.width=cv.width;c.height=Math.round(H*esc);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(cv,0,Math.round(y0*esc),cv.width,hs,0,0,cv.width,hs);
-      if(marca){const k=esc/mmpx,mw=100,mh=100*marca.height/marca.width;g.globalCompositeOperation='multiply';g.drawImage(marca,(105-mw/2-12)*k,(148.5-mh/2-13)*k,mw*k,mh*k);g.globalCompositeOperation='source-over'}
+      if(marca){const k=esc/mmpx,mw=100,mh=100*marca.height/marca.width;g.globalCompositeOperation='multiply';g.globalAlpha=.45;g.drawImage(marca,(105-mw/2-12)*k,(148.5-mh/2-13)*k,mw*k,mh*k);g.globalCompositeOperation='source-over';g.globalAlpha=1}
       pdf.addImage(c.toDataURL('image/jpeg',.88),'JPEG',12,13,186,H*mmpx,undefined,'FAST');
 };
     for(const el of [p1,...secs]){const esc=2,cv=await html2canvas(el,{scale:esc,backgroundColor:'#fff',logging:false,windowWidth:W});
