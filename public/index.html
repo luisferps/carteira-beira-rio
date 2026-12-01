@@ -2266,7 +2266,7 @@ let ACI=null;
 async function carregaInadAc(mes){if(ACI&&ACI.mes===mes&&Date.now()-ACI.t<6e5)return;try{ACI={mes,t:Date.now(),r:await api('cobranca/relatorio?mes='+mes,{silencioso:true})}}catch(e){ACI=null}}
 function cardInadAc(){const r=ACI&&ACI.mes===AC.mes?ACI.r:null;if(!r)return '';const db=d=>d.slice(8,10)+'/'+d.slice(5,7);
   const pc=(a,b)=>b?((a/b-1)*100>=0?'+':'−')+Math.abs((a/b-1)*100).toFixed(1).replace('.',',')+'%':'';const F=Object.values(r.faixas);
-  const ate90=F.slice(0,3).reduce((s,x)=>s+x[0],0),mais90=F.slice(3).reduce((s,x)=>s+x[0],0);
+  const ate60=F.slice(0,2).reduce((s,x)=>s+x[0],0),mais60=F.slice(2).reduce((s,x)=>s+x[0],0),n60=F.slice(0,2).reduce((s,x)=>s+x[1],0),m60=F.slice(2).reduce((s,x)=>s+x[1],0);
   const mv=(l,v,sn)=>v?`<tr><td>${l}</td><td class="r">${sn}${n2b(v)}</td></tr>`:'';
   return `<div class="acres" style="margin-top:12px"><div class="acrt">INADIMPLÊNCIA DA CARTEIRA · ${nomeMesAc(AC.mes).split('/')[0].toUpperCase()}</div>
    <table class="act"><tr class="mu"><td></td><td class="r">${db(r.d0)}</td><td class="r">${db(r.d1)}</td><td class="r">VAR.</td></tr>
@@ -2275,7 +2275,7 @@ function cardInadAc(){const r=ACI&&ACI.mes===AC.mes?ACI.r:null;if(!r)return '';c
    <table class="act" style="margin-top:6px"><tr class="mu"><td>MOVIMENTO DO MÊS</td><td></td></tr><tr><td>Em atraso em ${db(r.d0)}</td><td class="r">${n2b(r.ini)}</td></tr>
    ${mv('Entrou em atraso',r.entrou,'+')}${mv('Pago pelos clientes',r.pago,'−')}${mv('Renegociado em acordo',r.reneg,'−')}${mv('Encerrado (distrato ou retomada)',r.enc,'−')}
    <tr><td><b>Em atraso em ${db(r.d1)}</b></td><td class="r"><b>${n2b(r.fim)}</b></td></tr></table>
-   <table class="act" style="margin-top:6px"><tr class="mu"><td>TEMPO DE ATRASO EM ${db(r.d1)}</td><td></td></tr><tr><td>Até 90 dias</td><td class="r">${n2b(ate90)}</td></tr><tr><td>Mais de 90 dias</td><td class="r">${n2b(mais90)}</td></tr></table>
+   <table class="act" style="margin-top:6px"><tr class="mu"><td>TEMPO DE ATRASO EM ${db(r.d1)}</td><td></td></tr><tr><td>Pré-cobrança (até 60 dias) · ${n60} contratos</td><td class="r">${n2b(ate60)}</td></tr><tr><td>Cobrança (mais de 60 dias) · ${m60} contratos</td><td class="r">${n2b(mais60)}</td></tr></table>
    ${r.acordos_total_n?`<p style="margin:6px 0 0">Acordos feitos no mês: ${r.acordos_total_n}, somando ${n2b(r.acordos_total)}.</p>`:''}
    <p style="margin:4px 0 0;font-size:11px;color:#888">Valor das parcelas em atraso, sem multa e juros.</p></div>`}
 function cardResumoAc(){const c=AC.comparativo,a=c.atual,p=c.anterior,ma=p?nomeMesAc(p.mes).split('/')[0]:'',mm=nomeMesAc(AC.mes).split('/')[0];
