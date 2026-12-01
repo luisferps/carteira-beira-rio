@@ -284,6 +284,22 @@ export function criaOneDrive({q,pool,json,fetcher=fetch, env=process.env}) {
         if(await lerBytes(ref)!==Buffer.from(TESTE).toString('base64'))throw new DriveError('O conteúdo do teste gravado diverge do arquivo enviado.',409);
         return json({nome:ref.nome,pasta:'Propostas',tamanho:ref.tamanho});
       }
+      /* acerto fechado: PDF e planilha vão para Beira Rio ADM\Acertos\AAAA-MM-01 a AAAA-MM-DD (substitui se já existir) */
+      if(m==='POST'&&p[1]==='acerto'&&real==='luis'){
+        const ini=String(body.ini||''),fim=String(body.fim||''),nome=String(body.nome||'').trim(),size=+body.tamanho;
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(ini)||!/^\d{4}-\d{2}-\d{2}$/.test(fim)||!validSegment(nome)||!/\.(pdf|xlsx)$/i.test(nome))throw new DriveError('Arquivo do acerto inválido.');
+        if(!Number.isSafeInteger(size)||size<1||size>MAX_FILE)throw new DriveError('Arquivo do acerto inválido.');
+        const d=await sessao();
+        const base=await graph(d.access,'/drives/'+esc(d.drive)+'/root:/'+caminho([...ROOT.slice(0,-1),'Acertos'])+'?$select='+SELECT);
+        if(!base.folder||base.remoteItem)throw new DriveError('Não achei a pasta Acertos no OneDrive.');
+        const sub=ini+' a '+fim,busca=()=>graph(d.access,arq(d,base.id)+':/'+esc(sub)+'?$select='+SELECT,{},true);
+        let pa=await busca();
+        if(!pa){try{pa=await graph(d.access,arq(d,base.id)+'/children',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:sub,folder:{},'@microsoft.graph.conflictBehavior':'fail'})});}catch(e){if(e.status!==409)throw e;pa=await busca();}}
+        if(!pa?.folder)throw new DriveError('Não consegui criar a pasta do mês em Acertos.');
+        const r=await graph(d.access,arq(d,pa.id)+':/'+esc(nome)+':/createUploadSession',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({item:{'@microsoft.graph.conflictBehavior':'replace',name:nome}})});
+        if(!r.uploadUrl||new URL(r.uploadUrl).protocol!=='https:')throw new DriveError('O OneDrive não iniciou o envio.',502);
+        return json({url:r.uploadUrl,pasta:'Acertos\\'+sub});
+      }
       if(m==='POST'&&p[1]==='enviar'){
         const {destino,contexto}=await prepara(body);
         return json(await iniciaArquivo({destino,size:body.tamanho,ator,contexto}));

@@ -2189,7 +2189,7 @@ function desenhaAc(){const A=AC,E=A.E,S=A.S;
   app.innerHTML=`<div class="bt" style="margin-bottom:10px;align-items:center"><button onclick="location.hash=''">← Início</button>
    <select style="width:auto" onchange="location.hash='acerto/'+this.value">${opcoesMesAc(A.mes)}</select>
    ${A.fechado?`<span class="tag ok">Fechado em ${dbr(A.fechado_em)}</span><button onclick="reabreAc()">Reabrir</button>`:`<button onclick="carregaAc('${A.mes}',true)">Atualizar do Asaas</button><button class="pri" onclick="fechaAc()">Fechar o mês</button>`}
-   <span style="flex:1"></span><button onclick="planilhaAc()">Baixar planilha (Excel)</button><button onclick="pdfAc()">Relatório (PDF)</button></div>
+   <span style="flex:1"></span><button onclick="planilhaAc()">Baixar planilha (Excel)</button><button onclick="pdfAc()">Relatório (PDF)</button><button onclick="salvaAcOD()">Salvar no OneDrive</button></div>
    ${A.fechado_fora?`<div class="info">${esc(A.fechado_fora)}</div>`:''}
    ${!A.fechado&&A.pendentes?`<div class="aviso">${A.pendentes} lançamento(s) não identificados. O relatório só fecha e só sai depois que você disser o que são. <a href="#" onclick="ACTAB='classificar';desenhaAc();return false">Ver os não identificados</a></div>`:''}
    <div class="card"><div class="tot">
@@ -2258,9 +2258,8 @@ async function salvaAjAc(){const aj=[...document.querySelectorAll('#aj_l tr.ajl'
   await api('acerto/'+AC.mes+'/ajustes',{method:'POST',body:{ajustes:aj,saldo_anterior:$('#aj_sa').value,texto:$('#aj_tx').value}});AC=await api('acerto/'+AC.mes);desenhaAc();alert('Ajustes salvos.')}
 async function textoAc(){const b=event.target;b.disabled=true;b.textContent='Escrevendo…';try{const r=await api('acerto/'+AC.mes+'/texto',{method:'POST'});$('#aj_tx').value=r.texto;AC.texto=r.texto}finally{b.disabled=false;b.textContent='Escrever o texto com IA'}}
 async function fechaAc(){if(AC.pendentes)return alert('Há '+AC.pendentes+' lançamento(s) não identificados. Diga o que são antes de fechar.');
-  if(!AC.texto&&!confirm('O texto do "Resumo do mês" para o André ainda está vazio. Fechar assim mesmo?'))return;
   const [rr,rv]=resultadoAc();if(!confirm(`Fechar ${nomeMesAc(AC.mes)}?\n\nRecebido: ${brl(AC.totE)}\nServiços da Inerente: ${brl(AC.totServ)}\n${rr}: ${brl(rv)}\n\nEsse resultado vira o saldo anterior do mês seguinte.`))return;
-  await api('acerto/'+AC.mes+'/fechar',{method:'POST'});telaAcerto(AC.mes)}
+  await api('acerto/'+AC.mes+'/fechar',{method:'POST'});await salvaAcOD();telaAcerto(AC.mes)}
 async function reabreAc(){if(!confirm('Reabrir '+nomeMesAc(AC.mes)+'? O mês seguinte passa a ver o saldo de novo só quando você fechar outra vez.'))return;await api('acerto/'+AC.mes+'/reabrir',{method:'POST'});telaAcerto(AC.mes)}
 let ACI=null;
 async function carregaInadAc(mes){if(ACI&&ACI.mes===mes&&Date.now()-ACI.t<6e5)return;try{ACI={mes,t:Date.now(),r:await api('cobranca/relatorio?mes='+mes,{silencioso:true})}}catch(e){ACI=null}}
@@ -2285,6 +2284,34 @@ function cardResumoAc(){const c=AC.comparativo,a=c.atual,p=c.anterior,ma=p?nomeM
    ${lin('Recebido',a.recebido,p?+p.recebido:null)}${lin('Boletos',a.boletos,p&&p.boletos!=null?+p.boletos:null,1)}${lin('Mensais',a.mensais,p&&p.mensais!=null?+p.mensais:null)}${lin('Anuais',a.anuais,p&&p.anuais!=null?+p.anuais:null)}${lin('Cobranças',a.cobrancas,p&&p.cobrancas!=null?+p.cobrancas:null)}</table>
    </div>`}
 /* ---- PDF ---- */
+/* PDF do acerto gerado no navegador (mesmo layout do relatório) e salvo no OneDrive em Acertos\AAAA-MM-01 a AAAA-MM-DD */
+const jsCarregado={};
+function carregaJs(u){return jsCarregado[u]||(jsCarregado[u]=new Promise((ok,er)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>{delete jsCarregado[u];er(new Error('Não consegui carregar '+u))};document.head.appendChild(s)}))}
+async function pdfAcBlob(){
+  await carregaJs('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+  await carregaJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+  const W=703,H=1015,fr=document.createElement('iframe');fr.style.cssText=`position:fixed;left:-12000px;top:0;width:${W}px;height:1200px;border:0`;document.body.appendChild(fr);
+  try{const D=fr.contentDocument;D.open();D.write(htmlPdfAc(true).replace('</head>','<style>.wm{display:none}html,body{width:'+W+'px;margin:0;background:#fff}section{page-break-before:auto;padding-top:2px}</style></head>'));D.close();
+    await new Promise(r=>setTimeout(r,300));await Promise.all([...D.images].map(i=>i.complete?0:new Promise(r=>{i.onload=i.onerror=r})));
+    const secs=[...D.querySelectorAll('section')],p1=D.createElement('div');while(D.body.firstChild&&D.body.firstChild!==secs[0])p1.appendChild(D.body.firstChild);D.body.insertBefore(p1,D.body.firstChild);
+    const marca=await new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=location.origin+'/acerto-marca-n.png'});
+    const {jsPDF}=window.jspdf,pdf=new jsPDF({unit:'mm',format:'a4',compress:true}),mmpx=186/W;let pag=0;
+    const pagina=(cv,y0,y1,esc)=>{if(pag++)pdf.addPage();const c=document.createElement('canvas');c.width=cv.width;c.height=Math.round((y1-y0)*esc);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(cv,0,Math.round(y0*esc),cv.width,c.height,0,0,cv.width,c.height);
+      pdf.addImage(c.toDataURL('image/jpeg',.9),'JPEG',12,13,186,(y1-y0)*mmpx,undefined,'FAST');
+      if(marca)pdf.addImage(marca,'PNG',55,60,100,100*marca.height/marca.width,'marca','FAST')};
+    for(const el of [p1,...secs]){const esc=2,cv=await html2canvas(el,{scale:esc,backgroundColor:'#fff',logging:false,windowWidth:W});
+      const top=el.getBoundingClientRect().top,tot=el.getBoundingClientRect().height,cortes=[...el.querySelectorAll('tr,.bk,.res,.ass,.st')].map(x=>x.getBoundingClientRect().bottom-top).sort((a,b)=>a-b);
+      for(let ini=0;ini<tot-1;){let fim=ini+H;if(fim>=tot)fim=tot;else{const c=cortes.filter(v=>v>ini+50&&v<=fim).pop();if(c)fim=c}pagina(cv,ini,fim,esc);ini=fim}}
+    const n=pdf.getNumberOfPages();for(let i=1;i<=n;i++){pdf.setPage(i);pdf.setFontSize(7.5);pdf.setTextColor(154,165,177);pdf.text('Inerente Gestão de Ativos · Acerto da Carteira Beira Rio',12,289);pdf.text(`Página ${i} de ${n}`,198,289,{align:'right'})}
+    return pdf.output('blob')}finally{fr.remove()}}
+async function sobeAcertoOD(blob,nome){const s=await api('onedrive/acerto',{method:'POST',body:{ini:AC.periodo[0],fim:AC.periodo[1],nome,tamanho:blob.size},silencioso:true});
+  const CH=10*320*1024;for(let i=0;i<blob.size;){const f=Math.min(i+CH,blob.size);const r=await fetch(s.url,{method:'PUT',credentials:'omit',headers:{'Content-Range':`bytes ${i}-${f-1}/${blob.size}`},body:blob.slice(i,f)});if(!r.ok)throw new Error('O OneDrive interrompeu o envio ('+r.status+').');i=f}return s.pasta}
+async function salvaAcOD(avisa=true){if(AC.pendentes){alert('Há lançamentos não identificados. Resolva antes de salvar.');return false}
+  const [y,m]=AC.mes.split('-'),mesN=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'][+m-1];
+  try{aguardeT(true,'Gerando o PDF do acerto…');const pdf=await pdfAcBlob();aguardeT(true,'Gerando a planilha…');const xl=await planilhaAc(true);
+    aguardeT(true,'Salvando no OneDrive…');const pasta=await sobeAcertoOD(pdf,`Beira Rio ${mesN}-${y}.pdf`);await sobeAcertoOD(xl,`Acerto mês ${m}-${y}.xlsx`);aguardeT(false);
+    if(avisa)alert(`Salvo no OneDrive em Beira Rio ADM\\${pasta}:\n• Beira Rio ${mesN}-${y}.pdf\n• Acerto mês ${m}-${y}.xlsx`);return true}
+  catch(e){aguardeT(false);alert('Não consegui salvar no OneDrive: '+e.message);return false}}
 function pdfAc(){if(AC.pendentes)return alert('Há '+AC.pendentes+' lançamento(s) não identificados. O relatório só sai depois que você disser o que são.');const h=htmlPdfAc();const w=window.open('','_blank');if(!w)return alert('O navegador bloqueou a janela. Libere pop-ups para este site.');w.document.write(h);w.document.close()}
 function htmlPdfAc(semPrint){const A=AC,E=A.E,S=A.S,[rr,rv]=resultadoAc(),o=location.origin;
   const ord=['andre','luis','lucikelly','imposto','devolucao','saneago','equatorial','telefone','outro_inerente','indenizacao','conta_fca','taxas'];
@@ -2324,7 +2351,7 @@ function htmlPdfAc(semPrint){const A=AC,E=A.E,S=A.S,[rr,rv]=resultadoAc(),o=loca
   ${sec('s-entrada','ENTRADAS',en('entrada'))}${sec('s-anual','INTERMEDIÁRIAS',en('anual'))}${sec('s-cobranca','COBRANÇA',en('cobranca'))}${sec('s-contrato','CONTRATOS',en('contrato'))}${sec('s-devolucao','DEVOLUÇÕES',A.saidas.filter(x=>x.cat==='devolucao'),true)}${sec('s-mensal','MENSAIS',en('mensal'))}
   ${semPrint?'':'<script>window.onload=()=>setTimeout(()=>print(),400)<\/script>'}</body></html>`;return h}
 /* ---- Excel ---- */
-async function planilhaAc(){
+async function planilhaAc(soBlob){
   if(AC.pendentes)return alert('Há '+AC.pendentes+' lançamento(s) não identificados. A planilha só sai depois que você disser o que são.');
   if(!window.ExcelJS){await new Promise((ok,er)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';s.onload=ok;s.onerror=er;document.head.appendChild(s)})}
   const A=AC,E=A.E,S=A.S,wb=new ExcelJS.Workbook(),per=`Período ${dbr(A.periodo[0])} a ${dbr(A.periodo[1])}`;
@@ -2363,7 +2390,7 @@ async function planilhaAc(){
   tit('CAIXA');put('Entradas − Saídas',{formula:`C${rTE}-C${rTS}`,result:A.caixa},true);
   r+=3;R.getCell(r,2).value='ANDRÉ DARLAN PIMENTA FRANCISCON';R.getCell(r,2).font=FB;r+=4;R.getCell(r,2).value='LUIS FERNANDO PIMENTEL SOARES';R.getCell(r,2).font=FB;
   wb.views=[{activeTab:0}];
-  const buf=await wb.xlsx.writeBuffer();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=`Acerto mês ${A.mes.slice(5)}-${A.mes.slice(0,4)}.xlsx`;a.click()}
+  const buf=await wb.xlsx.writeBuffer();const xb=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});if(soBlob)return xb;const a=document.createElement('a');a.href=URL.createObjectURL(xb);a.download=`Acerto mês ${A.mes.slice(5)}-${A.mes.slice(0,4)}.xlsx`;a.click()}
 
 
 /* ===== Devoluções ===== */
