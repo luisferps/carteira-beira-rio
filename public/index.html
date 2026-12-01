@@ -2283,7 +2283,7 @@ function cardResumoAc(){const c=AC.comparativo,a=c.atual,p=c.anterior,ma=p?nomeM
   return `<div class="acres"><div class="acrt">RESUMO DO MÊS · ${mm.toUpperCase()}${p?' × '+ma.toUpperCase():''}</div>
    <table class="act"><tr class="mu"><td></td><td class="r">${ma.toUpperCase()}</td><td class="r">${mm.toUpperCase()}</td><td class="r">VAR.</td></tr>
    ${lin('Recebido',a.recebido,p?+p.recebido:null)}${lin('Boletos',a.boletos,p&&p.boletos!=null?+p.boletos:null,1)}${lin('Mensais',a.mensais,p&&p.mensais!=null?+p.mensais:null)}${lin('Anuais',a.anuais,p&&p.anuais!=null?+p.anuais:null)}${lin('Cobranças',a.cobrancas,p&&p.cobrancas!=null?+p.cobrancas:null)}</table>
-   ${(AC.texto||'').split(/\n\s*\n/).filter(Boolean).map(t=>`<p>${esc(t)}</p>`).join('')||'<p class="mut">Texto ainda não escrito — veja "Ajustes e texto".</p>'}</div>`}
+   </div>`}
 /* ---- PDF ---- */
 function pdfAc(){if(AC.pendentes)return alert('Há '+AC.pendentes+' lançamento(s) não identificados. O relatório só sai depois que você disser o que são.');const h=htmlPdfAc();const w=window.open('','_blank');if(!w)return alert('O navegador bloqueou a janela. Libere pop-ups para este site.');w.document.write(h);w.document.close()}
 function htmlPdfAc(semPrint){const A=AC,E=A.E,S=A.S,[rr,rv]=resultadoAc(),o=location.origin;
