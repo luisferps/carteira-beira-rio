@@ -2164,7 +2164,7 @@ const CAT_S_AC={andre:'André Darlan · FCA',luis:'Luis Fernando · Inerente',lu
 function mesPadraoAc(){const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);return d.toISOString().slice(0,7)}
 async function telaAcerto(mes){
   mes=mes||mesPadraoAc();app.innerHTML='<div class="card">Carregando…</div>';
-  AC=await api('acerto/'+mes);
+  AC=await api('acerto/'+mes);await carregaInadAc(mes);
   /* mês aberto: busca de novo no Asaas sozinho se nunca carregou, se carregou antes do mês terminar ou se a última busca tem mais de 1 hora */
   if(!AC.fechado){const c=AC.carregado_em?new Date(AC.carregado_em).getTime():0,[y,m]=mes.split('-').map(Number),fim=Date.UTC(y,m,1,3)+2*864e5;
     if(!c||c<fim&&Date.now()>c+10*6e4||Date.now()-c>36e5)return carregaAc(mes,!!c)}
@@ -2174,7 +2174,7 @@ async function carregaAc(mes,recomecar){
   app.innerHTML=`<div class="card"><b>Buscando o extrato de ${nomeMesAc(mes)} no Asaas…</b><div class="mut" id="ac_pr">Isso leva alguns segundos.</div></div>`;
   let r,i=0;
   do{r=await api('acerto/'+mes+'/carregar',{method:'POST',body:{recomecar:recomecar&&i===0}});i++;const el=$('#ac_pr');if(el)el.textContent=`${r.lancamentos} lançamentos no extrato · faltam ${r.falta} boleto(s) para identificar`}while(r.falta>0&&i<15);
-  AC=await api('acerto/'+mes);desenhaAc();
+  AC=await api('acerto/'+mes);await carregaInadAc(mes);desenhaAc();
 }
 function opcoesMesAc(sel){const L=[];const d=new Date();d.setDate(1);for(let i=0;i<18;i++){const m=d.toISOString().slice(0,7);L.push(m);d.setMonth(d.getMonth()-1)}if(!L.includes(sel))L.push(sel);return L.map(m=>`<option value="${m}" ${m===sel?'selected':''}>${nomeMesAc(m)}</option>`).join('')}
 function blocoAc(tit,linhas,total,rotTot){return `<div style="margin-bottom:14px"><div class="ach">${tit}</div><table class="act">${linhas.map(l=>`<tr${l.cls?` class="${l.cls}"`:''}><td>${l.lk?`<a href="#" onclick="ACTAB='${l.lk}';desenhaAc();return false">${esc(l.r)}</a>`:esc(l.r)}</td><td class="r">${n2b(l.v)}</td></tr>`).join('')}${total!=null?`<tr class="tt"><td>${rotTot||'Total'}</td><td class="r">${n2b(total)}</td></tr>`:''}</table></div>`}
@@ -2211,7 +2211,7 @@ function desenhaAc(){const A=AC,E=A.E,S=A.S;
      ${blocoAc('CAIXA',[{r:'Entradas − Saídas',v:A.caixa}])}
     </div><div>
      ${blocoAc('TRANSFERÊNCIAS ANDRÉ',A.andre.map(x=>({r:dbr(x.data),v:-x.valor})),S.andre.total)}
-     ${cardResumoAc()}
+     ${cardResumoAc()}${cardInadAc()}
     </div></div><div class="mut">Saldo anterior: ${brl(A.saldo_anterior)} (${esc(A.origem_saldo)}) — dá para mudar em "Ajustes e texto".</div></div>`;
   }else if(ACTAB==='classificar'){
     const L=A.entradas.filter(x=>x.cat==='revisar'),S2=A.saidas.filter(x=>x.cat==='revisar');
@@ -2262,6 +2262,22 @@ async function fechaAc(){if(AC.pendentes)return alert('Há '+AC.pendentes+' lan�
   const [rr,rv]=resultadoAc();if(!confirm(`Fechar ${nomeMesAc(AC.mes)}?\n\nRecebido: ${brl(AC.totE)}\nServiços da Inerente: ${brl(AC.totServ)}\n${rr}: ${brl(rv)}\n\nEsse resultado vira o saldo anterior do mês seguinte.`))return;
   await api('acerto/'+AC.mes+'/fechar',{method:'POST'});telaAcerto(AC.mes)}
 async function reabreAc(){if(!confirm('Reabrir '+nomeMesAc(AC.mes)+'? O mês seguinte passa a ver o saldo de novo só quando você fechar outra vez.'))return;await api('acerto/'+AC.mes+'/reabrir',{method:'POST'});telaAcerto(AC.mes)}
+let ACI=null;
+async function carregaInadAc(mes){if(ACI&&ACI.mes===mes&&Date.now()-ACI.t<6e5)return;try{ACI={mes,t:Date.now(),r:await api('cobranca/relatorio?mes='+mes,{silencioso:true})}}catch(e){ACI=null}}
+function cardInadAc(){const r=ACI&&ACI.mes===AC.mes?ACI.r:null;if(!r)return '';const db=d=>d.slice(8,10)+'/'+d.slice(5,7);
+  const pc=(a,b)=>b?((a/b-1)*100>=0?'+':'−')+Math.abs((a/b-1)*100).toFixed(1).replace('.',',')+'%':'';const F=Object.values(r.faixas);
+  const ate90=F.slice(0,3).reduce((s,x)=>s+x[0],0),mais90=F.slice(3).reduce((s,x)=>s+x[0],0);
+  const mv=(l,v,sn)=>v?`<tr><td>${l}</td><td class="r">${sn}${n2b(v)}</td></tr>`:'';
+  return `<div class="acres" style="margin-top:12px"><div class="acrt">INADIMPLÊNCIA DA CARTEIRA · ${nomeMesAc(AC.mes).split('/')[0].toUpperCase()}</div>
+   <table class="act"><tr class="mu"><td></td><td class="r">${db(r.d0)}</td><td class="r">${db(r.d1)}</td><td class="r">VAR.</td></tr>
+   <tr><td>Em atraso (carteira toda)</td><td class="r">${n2b(r.ini)}</td><td class="r"><b>${n2b(r.fim)}</b></td><td class="r">${pc(r.fim,r.ini)}</td></tr>
+   <tr><td>Contratos em atraso</td><td class="r">${r.ctr_ini}</td><td class="r">${r.ctr_fim}</td><td class="r">${r.ctr_fim-r.ctr_ini>=0?'+':''}${r.ctr_fim-r.ctr_ini}</td></tr></table>
+   <table class="act" style="margin-top:6px"><tr class="mu"><td>MOVIMENTO DO MÊS</td><td></td></tr>
+   ${mv('Entrou em atraso',r.entrou,'+')}${mv('Pago pelos clientes',r.pago,'−')}${mv('Renegociado em acordo',r.reneg,'−')}${mv('Encerrado (distrato ou retomada)',r.enc,'−')}
+   <tr><td><b>Saldo em atraso</b></td><td class="r"><b>${n2b(r.fim)}</b></td></tr></table>
+   <table class="act" style="margin-top:6px"><tr class="mu"><td>TEMPO DE ATRASO EM ${db(r.d1)}</td><td></td></tr><tr><td>Até 90 dias</td><td class="r">${n2b(ate90)}</td></tr><tr><td>Mais de 90 dias</td><td class="r">${n2b(mais90)}</td></tr></table>
+   ${r.acordos_total_n?`<p style="margin:6px 0 0">Acordos feitos no mês: ${r.acordos_total_n}, somando ${n2b(r.acordos_total)}.</p>`:''}
+   <p style="margin:4px 0 0;font-size:11px;color:#888">Valor das parcelas em atraso, sem multa e juros.</p></div>`}
 function cardResumoAc(){const c=AC.comparativo,a=c.atual,p=c.anterior,ma=p?nomeMesAc(p.mes).split('/')[0]:'',mm=nomeMesAc(AC.mes).split('/')[0];
   const lin=(r,va,vb,qtd)=>{const v=vb==null?'':qtd?((va-vb>=0?'+':'')+(va-vb)):(vb?((va/vb-1)*100>=0?'+':'−')+Math.abs((va/vb-1)*100).toFixed(1).replace('.',',')+'%':'');return `<tr><td>${r}</td><td class="r">${vb==null?'—':qtd?vb:n2b(vb)}</td><td class="r">${qtd?va:n2b(va)}</td><td class="r">${v}</td></tr>`};
   return `<div class="acres"><div class="acrt">RESUMO DO MÊS · ${mm.toUpperCase()}${p?' × '+ma.toUpperCase():''}</div>
@@ -2293,7 +2309,7 @@ function htmlPdfAc(semPrint){const A=AC,E=A.E,S=A.S,[rr,rv]=resultadoAc(),o=loca
   ${bl('ACERTO',A.acerto.map((x,i)=>({r:x.rotulo,v:x.valor,c:i?'mu':''})),rv,rr)}
   ${bl('CAIXA',[{r:'Entradas − Saídas',v:A.caixa}])}
   </td><td>${bl('TRANSFERÊNCIAS ANDRÉ',A.andre.map(x=>({r:dbr(x.data),v:-x.valor})),S.andre.total)}
-  <div class="res">${cardResumoAc().replace('class="acres"','').replace('<div class="acrt">','<div class="h">')}</div>
+  <div class="res">${cardResumoAc().replace('class="acres"','').replace('<div class="acrt">','<div class="h">')}</div>${cardInadAc()?`<div class="res">${cardInadAc().replace('class="acres" style="margin-top:12px"','').replace('<div class="acrt">','<div class="h">')}</div>`:''}
   </td></tr></table>
   <div class="ass"><div>ANDRÉ DARLAN PIMENTA FRANCISCON</div><div>LUIS FERNANDO PIMENTEL SOARES</div></div>
   ${sec('s-entrada','ENTRADAS',en('entrada'))}${sec('s-anual','INTERMEDIÁRIAS',en('anual'))}${sec('s-cobranca','COBRANÇA',en('cobranca'))}${sec('s-contrato','CONTRATOS',en('contrato'))}${sec('s-devolucao','DEVOLUÇÕES',A.saidas.filter(x=>x.cat==='devolucao'),true)}${sec('s-mensal','MENSAIS',en('mensal'))}
