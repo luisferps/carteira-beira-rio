@@ -2294,21 +2294,21 @@ function htmlPdfAc(semPrint){const A=AC,E=A.E,S=A.S,[rr,rv]=resultadoAc(),o=loca
   const h=`<!doctype html><html><head><meta charset="utf-8"><title>Beira Rio ${nomeMesAc(A.mes).replace('/','-')}</title><style>
   @page{size:A4;margin:13mm 12mm 14mm;@top-left{content:''}@top-center{content:''}@top-right{content:''}@bottom-left{content:'Inerente Gestão de Ativos · Acerto da Carteira Beira Rio';font:7.5pt Arial;color:#9aa5b1}@bottom-center{content:''}@bottom-right{content:'Página ' counter(page) ' de ' counter(pages);font:7.5pt Arial;color:#9aa5b1}}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}
-  body{font:8.9pt 'Segoe UI',Arial,Helvetica,sans-serif;color:#1f2937;margin:0;font-variant-numeric:tabular-nums}a{color:inherit;text-decoration:none;border-bottom:1px dotted #7cc6e4}
+  body{font:8.6pt 'Segoe UI',Arial,Helvetica,sans-serif;color:#1f2937;margin:0;font-variant-numeric:tabular-nums}a{color:inherit;text-decoration:none;border-bottom:1px dotted #7cc6e4}
   .wm{position:fixed;left:50%;top:52%;width:118mm;height:166mm;transform:translate(-50%,-50%);background:url(${o}/acerto-marca-n.png) center/contain no-repeat;opacity:1;z-index:-1}
-  .top{display:flex;justify-content:space-between;align-items:center;padding:0 2px 8px;margin-bottom:11px;border-bottom:2.5px solid #29b6e8}.top img{height:50px}
+  .top{display:flex;justify-content:space-between;align-items:center;padding:0 2px 8px;margin-bottom:9px;border-bottom:2.5px solid #29b6e8}.top img{height:46px}
   .top .t{text-align:right}.top .t small{display:block;color:#29b6e8;font-weight:700;font-size:7.5pt;letter-spacing:2px;text-transform:uppercase}.top .t b{font-size:18pt;display:block;color:#0f172a;letter-spacing:-.2px;margin:1px 0}.top .t span{color:#64748b;font-size:8.5pt}
-  table{width:100%;border-collapse:collapse}td{padding:2.3px 2px;border-bottom:1px solid #edf1f5}.r{text-align:right;white-space:nowrap}
+  table{width:100%;border-collapse:collapse}td{padding:1.7px 2px;border-bottom:1px solid #edf1f5}.r{text-align:right;white-space:nowrap}
   .tt td{font-weight:700;border-bottom:0;border-top:1.5px solid #cfe3ee;padding-top:5px;color:#0f172a}.tt td.r{color:#0b84b5}
   .h{color:#0b84b5;font-weight:700;font-size:7.8pt;letter-spacing:1.6px;margin:0 0 4px;padding-bottom:3px;border-bottom:1px solid #bfe3f2;text-transform:uppercase}
-  .bk{margin-bottom:10px}.mu td{color:#8a96a3}
+  .bk{margin-bottom:8px}.mu td{color:#8a96a3}
   .bk.fim .tt td{background:#e9f6fc;padding:6px;border:0;border-radius:4px;font-size:10pt}.bk.fim .tt td:first-child{border-radius:4px 0 0 4px}.bk.fim .tt td.r{border-radius:0 4px 4px 0}
   table.cols>tbody>tr>td{width:50%;vertical-align:top;border:0;padding:0 9px}
-  .res{background:rgba(244,250,253,.8);border:1px solid #d6ebf5;border-left:3px solid #29b6e8;border-radius:6px;padding:7px 10px;margin-top:7px;page-break-inside:avoid}.res .h{border:0;padding:0;margin-bottom:5px}.res p{font-size:7.9pt;text-align:justify;margin:6px 0;color:#334155}.res td{font-size:8pt;border-bottom-color:#e3eef5}.res .mu td{color:#8a96a3;font-size:7pt;letter-spacing:.5px}
+  .res{background:rgba(244,250,253,.8);border:1px solid #d6ebf5;border-left:3px solid #29b6e8;border-radius:6px;padding:6px 9px;margin-top:6px;page-break-inside:avoid}.res .h{border:0;padding:0;margin-bottom:5px}.res p{font-size:7.9pt;text-align:justify;margin:4px 0;color:#334155}.res td{font-size:8pt;border-bottom-color:#e3eef5}.res .mu td{color:#8a96a3;font-size:7pt;letter-spacing:.5px}
   section{page-break-before:always;position:relative}
   .st{display:flex;justify-content:space-between;align-items:baseline;background:#0f172a;color:#fff;font-weight:700;font-size:10.5pt;padding:7px 10px;border-radius:5px;margin-bottom:8px;letter-spacing:.3px}.st span{font-weight:400;font-size:8pt;color:#cbd5e1}
   .dt td{font-size:8pt;padding:3px 5px}.dt tr:nth-child(even):not(.tt) td{background:rgba(241,247,251,.85)}.dt .mu td{background:#fff;font-size:7pt;letter-spacing:.8px;font-weight:700;color:#64748b;border-bottom:1.5px solid #cfe3ee}.dt i{color:#7b8794}.dt .tt td{padding:6px 5px}
-  .ass{display:flex;gap:50px;margin:30px 20px 0;page-break-inside:avoid}.ass div{flex:1;border-top:1px solid #334155;text-align:center;font-size:7.8pt;padding-top:5px;color:#334155;letter-spacing:.4px}.ass div small{display:block;color:#8a96a3;font-size:7pt;letter-spacing:0}
+  .ass{display:flex;gap:50px;margin:22px 20px 0;page-break-inside:avoid}.ass div{flex:1;border-top:1px solid #334155;text-align:center;font-size:7.8pt;padding-top:5px;color:#334155;letter-spacing:.4px}.ass div small{display:block;color:#8a96a3;font-size:7pt;letter-spacing:0}
   </style></head><body>
   <div class="wm"></div><div class="top"><img src="${o}/acerto-logo.png"><div class="t"><small>Acerto da Carteira</small><b>${(()=>{const[y,m]=A.mes.split('-');return ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'][+m-1]+' de '+y})()}</b><span>Condomínio Beira Rio · FCA · ${dbr(A.periodo[0])} a ${dbr(A.periodo[1])}</span></div></div>
   <table class="cols"><tr><td>
