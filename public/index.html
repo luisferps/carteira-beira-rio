@@ -2296,9 +2296,10 @@ async function pdfAcBlob(){
     const secs=[...D.querySelectorAll('section')],p1=D.createElement('div');while(D.body.firstChild&&D.body.firstChild!==secs[0])p1.appendChild(D.body.firstChild);D.body.insertBefore(p1,D.body.firstChild);
     const marca=await new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=location.origin+'/acerto-marca-n.png'});
     const {jsPDF}=window.jspdf,pdf=new jsPDF({unit:'mm',format:'a4',compress:true}),mmpx=186/W;let pag=0;
-    const pagina=(cv,y0,y1,esc)=>{if(pag++)pdf.addPage();const c=document.createElement('canvas');c.width=cv.width;c.height=Math.round((y1-y0)*esc);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(cv,0,Math.round(y0*esc),cv.width,c.height,0,0,cv.width,c.height);
-      pdf.addImage(c.toDataURL('image/jpeg',.9),'JPEG',12,13,186,(y1-y0)*mmpx,undefined,'FAST');
-      if(marca)pdf.addImage(marca,'PNG',55,60,100,100*marca.height/marca.width,'marca','FAST')};
+    const pagina=(cv,y0,y1,esc)=>{if(pag++)pdf.addPage();const c=document.createElement('canvas'),hs=Math.round((y1-y0)*esc);c.width=cv.width;c.height=Math.round(H*esc);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(cv,0,Math.round(y0*esc),cv.width,hs,0,0,cv.width,hs);
+      if(marca){const k=esc/mmpx,mw=100,mh=100*marca.height/marca.width;g.globalCompositeOperation='multiply';g.drawImage(marca,(105-mw/2-12)*k,(148.5-mh/2-13)*k,mw*k,mh*k);g.globalCompositeOperation='source-over'}
+      pdf.addImage(c.toDataURL('image/jpeg',.88),'JPEG',12,13,186,H*mmpx,undefined,'FAST');
+};
     for(const el of [p1,...secs]){const esc=2,cv=await html2canvas(el,{scale:esc,backgroundColor:'#fff',logging:false,windowWidth:W});
       const top=el.getBoundingClientRect().top,tot=el.getBoundingClientRect().height,cortes=[...el.querySelectorAll('tr,.bk,.res,.ass,.st')].map(x=>x.getBoundingClientRect().bottom-top).sort((a,b)=>a-b);
       for(let ini=0;ini<tot-1;){let fim=ini+H;if(fim>=tot)fim=tot;else{const c=cortes.filter(v=>v>ini+50&&v<=fim).pop();if(c)fim=c}pagina(cv,ini,fim,esc);ini=fim}}
