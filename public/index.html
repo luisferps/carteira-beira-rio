@@ -2288,20 +2288,29 @@ function cardResumoAc(){const c=AC.comparativo,a=c.atual,p=c.anterior,ma=p?nomeM
 function pdfAc(){if(AC.pendentes)return alert('Há '+AC.pendentes+' lançamento(s) não identificados. O relatório só sai depois que você disser o que são.');const h=htmlPdfAc();const w=window.open('','_blank');if(!w)return alert('O navegador bloqueou a janela. Libere pop-ups para este site.');w.document.write(h);w.document.close()}
 function htmlPdfAc(semPrint){const A=AC,E=A.E,S=A.S,[rr,rv]=resultadoAc(),o=location.origin;
   const ord=['andre','luis','lucikelly','imposto','devolucao','saneago','equatorial','telefone','outro_inerente','indenizacao','conta_fca','taxas'];
-  const bl=(t,L,tot,rt,id)=>`<div class="bk"><div class="h">${t}</div><table>${L.map(l=>`<tr class="${l.c||''}"><td>${l.a?`<a href="#${l.a}">${esc(l.r)}</a>`:esc(l.r)}</td><td class="r">${n2b(l.v)}</td></tr>`).join('')}${tot!=null?`<tr class="tt"><td>${rt||'Total'}</td><td class="r">${n2b(tot)}</td></tr>`:''}</table></div>`;
-  const sec=(id,t,L,neg)=>L.length?`<section id="${id}"><div class="st">${t} — ${dbr(A.periodo[0])} a ${dbr(A.periodo[1])}</div><table class="dt"><tr class="mu"><td>DATA</td><td>DESCRIÇÃO</td><td class="r">VALOR</td></tr>${L.map(x=>`<tr><td>${dbr(x.data)}</td><td>${esc(x.descricao)}${x.obs?` <i>(${esc(x.obs)})</i>`:''}</td><td class="r">${n2b(neg?-x.valor:x.valor)}</td></tr>`).join('')}<tr class="tt"><td colspan="2">TOTAL · ${L.length} lançamento(s)</td><td class="r">${n2b(L.reduce((s,x)=>s+(neg?-x.valor:x.valor),0))}</td></tr></table></section>`:'';
+  const bl=(t,L,tot,rt,id)=>`<div class="bk${t==='ACERTO'?' fim':''}"><div class="h">${t}</div><table>${L.map(l=>`<tr class="${l.c||''}"><td>${l.a?`<a href="#${l.a}">${esc(l.r)}</a>`:esc(l.r)}</td><td class="r">${n2b(l.v)}</td></tr>`).join('')}${tot!=null?`<tr class="tt"><td>${rt||'Total'}</td><td class="r">${n2b(tot)}</td></tr>`:''}</table></div>`;
+  const sec=(id,t,L,neg)=>L.length?`<section id="${id}"><div class="st">${t}<span>${dbr(A.periodo[0])} a ${dbr(A.periodo[1])}</span></div><table class="dt"><tr class="mu"><td>DATA</td><td>DESCRIÇÃO</td><td class="r">VALOR</td></tr>${L.map(x=>`<tr><td>${dbr(x.data)}</td><td>${esc(x.descricao)}${x.obs?` <i>(${esc(x.obs)})</i>`:''}</td><td class="r">${n2b(neg?-x.valor:x.valor)}</td></tr>`).join('')}<tr class="tt"><td colspan="2">TOTAL · ${L.length} lançamento(s)</td><td class="r">${n2b(L.reduce((s,x)=>s+(neg?-x.valor:x.valor),0))}</td></tr></table></section>`:'';
   const en=k=>A.entradas.filter(x=>x.cat===k);
   const h=`<!doctype html><html><head><meta charset="utf-8"><title>Beira Rio ${nomeMesAc(A.mes).replace('/','-')}</title><style>
-  @page{size:A4;margin:14mm 13mm;@top-left{content:''}@top-center{content:''}@top-right{content:''}@bottom-left{content:''}@bottom-center{content:''}@bottom-right{content:counter(page) '/' counter(pages);font:8pt Arial;color:#999}}body{font:9.5pt Arial,Helvetica,sans-serif;color:#222;margin:0}a{color:#222;text-decoration:none;border-bottom:1px dashed #9ad}
-  .top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #ccc;padding-bottom:8px;margin-bottom:12px}.top img{height:52px}.top .t{text-align:right}.top .t b{font-size:17pt;display:block}.top .t span{color:#777;font-size:8.5pt}
-  table{width:100%;border-collapse:collapse}td{padding:2.2px 0;border-bottom:1px solid #eee}.r{text-align:right;white-space:nowrap}.tt td{font-weight:bold;border-bottom:0;padding-top:5px}.tt td.r{color:#1b9fd0}
-  .h{color:#1b9fd0;font-weight:bold;font-size:8pt;letter-spacing:1px;margin:0 0 3px}.bk{margin-bottom:12px}.mu td{color:#999}
-  table.cols>tbody>tr>td{width:50%;vertical-align:top;border:0;padding:0 10px}
-  .res{background:#f5fafd;border:1px solid #dbe9f1;border-left:3px solid #29b6e8;padding:8px 10px;margin-top:6px}.res .h{color:#1b8fb8}.res p{font-size:7.9pt;text-align:justify;margin:6px 0}.res td{font-size:8pt}
-  section{page-break-before:always;position:relative;min-height:250mm}section:before{content:"";position:fixed;left:50%;top:50%;width:300px;height:420px;transform:translate(-50%,-50%);background:url(${o}/acerto-marca.png) center/contain no-repeat;opacity:.05}
-  .st{color:#1b9fd0;font-weight:bold;font-size:11pt;margin-bottom:8px}.dt td{font-size:8pt}.dt i{color:#777}.ass{display:flex;gap:40px;margin-top:40px}.ass div{flex:1;border-top:1px solid #444;text-align:center;font-size:8pt;padding-top:4px}
+  @page{size:A4;margin:13mm 12mm 14mm;@top-left{content:''}@top-center{content:''}@top-right{content:''}@bottom-left{content:'Inerente Gestão de Ativos · Acerto da Carteira Beira Rio';font:7.5pt Arial;color:#9aa5b1}@bottom-center{content:''}@bottom-right{content:'Página ' counter(page) ' de ' counter(pages);font:7.5pt Arial;color:#9aa5b1}}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}
+  body{font:8.9pt 'Segoe UI',Arial,Helvetica,sans-serif;color:#1f2937;margin:0;font-variant-numeric:tabular-nums}a{color:inherit;text-decoration:none;border-bottom:1px dotted #7cc6e4}
+  .wm{position:fixed;left:50%;top:52%;width:118mm;height:166mm;transform:translate(-50%,-50%);background:url(${o}/acerto-marca.png) center/contain no-repeat;opacity:.7;z-index:-1}
+  .top{display:flex;justify-content:space-between;align-items:center;padding:0 2px 8px;margin-bottom:11px;border-bottom:2.5px solid #29b6e8}.top img{height:50px}
+  .top .t{text-align:right}.top .t small{display:block;color:#29b6e8;font-weight:700;font-size:7.5pt;letter-spacing:2px;text-transform:uppercase}.top .t b{font-size:18pt;display:block;color:#0f172a;letter-spacing:-.2px;margin:1px 0}.top .t span{color:#64748b;font-size:8.5pt}
+  table{width:100%;border-collapse:collapse}td{padding:2.3px 2px;border-bottom:1px solid #edf1f5}.r{text-align:right;white-space:nowrap}
+  .tt td{font-weight:700;border-bottom:0;border-top:1.5px solid #cfe3ee;padding-top:5px;color:#0f172a}.tt td.r{color:#0b84b5}
+  .h{color:#0b84b5;font-weight:700;font-size:7.8pt;letter-spacing:1.6px;margin:0 0 4px;padding-bottom:3px;border-bottom:1px solid #bfe3f2;text-transform:uppercase}
+  .bk{margin-bottom:10px}.mu td{color:#8a96a3}
+  .bk.fim .tt td{background:#e9f6fc;padding:6px;border:0;border-radius:4px;font-size:10pt}.bk.fim .tt td:first-child{border-radius:4px 0 0 4px}.bk.fim .tt td.r{border-radius:0 4px 4px 0}
+  table.cols>tbody>tr>td{width:50%;vertical-align:top;border:0;padding:0 9px}
+  .res{background:rgba(244,250,253,.8);border:1px solid #d6ebf5;border-left:3px solid #29b6e8;border-radius:6px;padding:7px 10px;margin-top:7px;page-break-inside:avoid}.res .h{border:0;padding:0;margin-bottom:5px}.res p{font-size:7.9pt;text-align:justify;margin:6px 0;color:#334155}.res td{font-size:8pt;border-bottom-color:#e3eef5}.res .mu td{color:#8a96a3;font-size:7pt;letter-spacing:.5px}
+  section{page-break-before:always;position:relative}
+  .st{display:flex;justify-content:space-between;align-items:baseline;background:#0f172a;color:#fff;font-weight:700;font-size:10.5pt;padding:7px 10px;border-radius:5px;margin-bottom:8px;letter-spacing:.3px}.st span{font-weight:400;font-size:8pt;color:#cbd5e1}
+  .dt td{font-size:8pt;padding:3px 5px}.dt tr:nth-child(even):not(.tt) td{background:rgba(241,247,251,.85)}.dt .mu td{background:#fff;font-size:7pt;letter-spacing:.8px;font-weight:700;color:#64748b;border-bottom:1.5px solid #cfe3ee}.dt i{color:#7b8794}.dt .tt td{padding:6px 5px}
+  .ass{display:flex;gap:50px;margin:30px 20px 0;page-break-inside:avoid}.ass div{flex:1;border-top:1px solid #334155;text-align:center;font-size:7.8pt;padding-top:5px;color:#334155;letter-spacing:.4px}.ass div small{display:block;color:#8a96a3;font-size:7pt;letter-spacing:0}
   </style></head><body>
-  <div class="top"><img src="${o}/acerto-logo.png"><div class="t"><b>Acerto da Carteira</b><span>Condomínio Beira Rio · FCA<br>${dbr(A.periodo[0])} a ${dbr(A.periodo[1])}</span></div></div>
+  <div class="wm"></div><div class="top"><img src="${o}/acerto-logo.png"><div class="t"><small>Acerto da Carteira</small><b>${(()=>{const[y,m]=A.mes.split('-');return ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'][+m-1]+' de '+y})()}</b><span>Condomínio Beira Rio · FCA · ${dbr(A.periodo[0])} a ${dbr(A.periodo[1])}</span></div></div>
   <table class="cols"><tr><td>
   ${bl('ENTRADAS',['entrada','mensal','anual','cobranca','contrato'].map(k=>({r:E[k].rotulo,v:E[k].total,a:'s-'+k})).concat(E.revisar.qtd?[{r:'A classificar',v:E.revisar.total}]:[]),A.totE)}
   ${bl('SAÍDAS',ord.concat('revisar').filter(k=>S[k].total).map(k=>({r:S[k].rotulo,v:S[k].total,a:k==='devolucao'?'s-devolucao':null})),A.totS)}
@@ -2311,7 +2320,7 @@ function htmlPdfAc(semPrint){const A=AC,E=A.E,S=A.S,[rr,rv]=resultadoAc(),o=loca
   </td><td>${bl('TRANSFERÊNCIAS ANDRÉ',A.andre.map(x=>({r:dbr(x.data),v:-x.valor})),S.andre.total)}
   <div class="res">${cardResumoAc().replace('class="acres"','').replace('<div class="acrt">','<div class="h">')}</div>${cardInadAc()?`<div class="res">${cardInadAc().replace('class="acres" style="margin-top:12px"','').replace('<div class="acrt">','<div class="h">')}</div>`:''}
   </td></tr></table>
-  <div class="ass"><div>ANDRÉ DARLAN PIMENTA FRANCISCON</div><div>LUIS FERNANDO PIMENTEL SOARES</div></div>
+  <div class="ass"><div>ANDRÉ DARLAN PIMENTA FRANCISCON<small>FCA Construtora e Incorporadora</small></div><div>LUIS FERNANDO PIMENTEL SOARES<small>Inerente Gestão de Ativos</small></div></div>
   ${sec('s-entrada','ENTRADAS',en('entrada'))}${sec('s-anual','INTERMEDIÁRIAS',en('anual'))}${sec('s-cobranca','COBRANÇA',en('cobranca'))}${sec('s-contrato','CONTRATOS',en('contrato'))}${sec('s-devolucao','DEVOLUÇÕES',A.saidas.filter(x=>x.cat==='devolucao'),true)}${sec('s-mensal','MENSAIS',en('mensal'))}
   ${semPrint?'':'<script>window.onload=()=>setTimeout(()=>print(),400)<\/script>'}</body></html>`;return h}
 /* ---- Excel ---- */
