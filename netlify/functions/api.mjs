@@ -576,6 +576,18 @@ function encargos(cob, pago, vo, dt) {
   else if (dif > 0 && dias > 0) { mu = Math.min(dif, R2(cob * .02)); const j = R2(cob * (Math.pow(1.01, dias / 30) - 1)); ju = Math.min(R2(dif - mu), j); ho = R2(dif - mu - ju); }
   return { multa_paga: mu, juros_pago: ju, honorarios_pago: ho, desconto_dado: de };
 }
+/* separa o pagamento lido do Asaas sem composição gravada (R42/R44):
+   boleto de cobrança (com os 10%) ou parcela paga com mais de 60 dias → Inerente fica com 1/11 do valor pago;
+   o resto acima da parcela (correção, multa, juros, inclusive o atraso no próprio boleto de cobrança) é da FCA. */
+function encargosAuto(cob, pago, vo, dt, comCobranca) {
+  const dias = vo && dt ? Math.max(0, Math.round((new Date(dt) - new Date(vo)) / 864e5)) : 0;
+  if (!(pago > cob) || dias <= 0) return encargos(cob, pago, vo, dt);
+  const ho = comCobranca || dias > 60 ? R2(pago - pago / 1.1) : 0;
+  const resto = R2(pago - ho);
+  if (resto <= cob) return { multa_paga: 0, juros_pago: 0, honorarios_pago: ho, desconto_dado: R2(cob - resto) };
+  const mu = Math.min(R2(resto - cob), R2(cob * .02));
+  return { multa_paga: mu, juros_pago: R2(resto - cob - mu), honorarios_pago: ho, desconto_dado: 0 };
+}
 async function garanteAuto() {
   await q(`create table if not exists carteira.asaas_auto(id_asaas text primary key, fatura text, contrato text, titulo_id bigint, pagamento_id bigint,
            resultado text not null, motivo text, pago_em date, valor numeric, cliente text, descricao text, dados jsonb, em timestamptz default now())`);
@@ -875,7 +887,7 @@ async function processaPagamentoAsaas(g, X, opc = {}) {
     cliente_asaas: X.nomes[g.customer], descricao: g.description, obs: 'Lançado automaticamente pela integração com o Asaas' + (opc.titulo_id && !opc.doBoleto ? ' (parcela escolhida à mão)' : '') + (opc.nota ? ' — ' + opc.nota : ''),
     id_asaas: g.id, link_fatura: g.invoiceUrl || null, nosso_numero: g.nossoNumero || null, valor_liquido: g.netValue, vencimento_original: dstr(t.vencimento),
     pago_cliente_em: g.clientPaymentDate || g.paymentDate || null, id_cliente_asaas: g.customer, id_parcelamento_asaas: g.installment || null,
-    ...encargos(cob, +g.value, dstr(t.vencimento), conf) };
+    ...encargosAuto(cob, +g.value, dstr(t.vencimento), conf, t.grupo !== 'acordo' && (bol?.tipo === 'cobranca' || /renegocia/i.test(g.description || ''))) };
   if (bol?.composicao) {
     Object.assign(body, separaPagamento(bol.composicao, +g.value), { obs: 'Lançado automaticamente pela integração com o Asaas — ' + (+bol.composicao.cobranca ? 'pago em cobrança (boleto com os 10%)' : '2ª via atualizada') + (opc.nota ? ' — ' + opc.nota : '') });
   }
