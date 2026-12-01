@@ -1952,8 +1952,11 @@ async function relatorioCobranca(url) {
   const hoje = hojeBR();
   const T = await ajustaValores(await q(`
     with pg as (select titulo_id, min(coalesce(confirmada_em, saque_em, vencimento_boleto))::text em, sum(valor_pago)::numeric v from carteira.pagamentos where conferente='luis' group by titulo_id),
-         ef as (select a.id, (select min(coalesce(g.confirmada_em, g.saque_em, g.vencimento_boleto))::text from carteira.pagamentos g where g.conferente='luis'
-                  and g.titulo_id=(select t2.id from carteira.titulos t2 where t2.acordo_id=a.id order by t2.vencimento, t2.numero limit 1)) em from carteira.acordos a where a.conferente='luis'),
+         /* regra nova (01/12/2026): o acordo vale na data em que a 1ª parcela é paga. Acordos lançados antes disso já entraram nos relatórios
+            enviados pela data do termo e continuam assim, para nenhum valor aparecer em dois meses */
+         ef as (select a.id, case when a.salvo_em < '2026-12-01T20:30:00Z' then a.data_acordo::text else
+                  (select min(coalesce(g.confirmada_em, g.saque_em, g.vencimento_boleto))::text from carteira.pagamentos g where g.conferente='luis'
+                  and g.titulo_id=(select t2.id from carteira.titulos t2 where t2.acordo_id=a.id order by t2.vencimento, t2.numero limit 1)) end em from carteira.acordos a where a.conferente='luis'),
          /* acordo só vale (e tira a dívida do atraso) quando o termo está assinado e a 1ª parcela foi paga: a data é a do pagamento */
          ac as (select o.id tid, min(ef.em) em from carteira.acordos a join ef on ef.id=a.id, unnest(a.titulos_origem) o(id) where a.conferente='luis' and ef.em is not null group by o.id),
          corr as (select distinct on (contrato, grupo, a_partir) contrato, grupo, a_partir, novo_valor from carteira.correcoes where conferente='luis' order by contrato, grupo, a_partir, id desc)
@@ -1984,8 +1987,8 @@ async function relatorioCobranca(url) {
   const casos = await q(`select contrato, (criado_em at time zone 'America/Sao_Paulo')::date::text ini, (encerrado_em at time zone 'America/Sao_Paulo')::date::text fim from carteira.cobranca_casos`);
   const naCampanha = (c, d) => casos.some(k => k.contrato === c && k.ini <= d && (!k.fim || k.fim >= d));
   const pagos = await q(`select t.contrato, coalesce(g.confirmada_em, g.saque_em, g.vencimento_boleto)::text d, g.valor_pago::numeric v, t.grupo from carteira.pagamentos g join carteira.titulos t on t.id=g.titulo_id where g.conferente='luis' and coalesce(g.confirmada_em, g.saque_em, g.vencimento_boleto) is not null`);
-  const acordos = await q(`select a.contrato, (select min(coalesce(g.confirmada_em, g.saque_em, g.vencimento_boleto))::text from carteira.pagamentos g where g.conferente='luis'
-      and g.titulo_id=(select t2.id from carteira.titulos t2 where t2.acordo_id=a.id order by t2.vencimento, t2.numero limit 1)) d, a.valor_acordado::numeric v, a.tipo from carteira.acordos a where a.conferente='luis'`).then(L => L.filter(a => a.d));
+  const acordos = await q(`select a.contrato, case when a.salvo_em < '2026-12-01T20:30:00Z' then a.data_acordo::text else (select min(coalesce(g.confirmada_em, g.saque_em, g.vencimento_boleto))::text from carteira.pagamentos g where g.conferente='luis'
+      and g.titulo_id=(select t2.id from carteira.titulos t2 where t2.acordo_id=a.id order by t2.vencimento, t2.numero limit 1)) end d, a.valor_acordado::numeric v, a.tipo from carteira.acordos a where a.conferente='luis'`).then(L => L.filter(a => a.d));
   const divida = d => { const M = {}; for (const p of P) if (p.e <= d && (!p.x || p.x > d)) { const m = M[p.c] || (M[p.c] = { v: 0, n: 0, dias: 0 }); m.v = R2(m.v + p.v); m.n++; m.dias = Math.max(m.dias, Math.round((new Date(d) - new Date(p.venc)) / 864e5)) } return M; };
   const mesAtual = hoje.slice(0, 7), desde = /^\d{4}-\d{2}$/.test(url.searchParams.get('desde') || '') ? url.searchParams.get('desde') : (() => { const x = new Date(hoje + 'T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() - 11); return x.toISOString().slice(0, 7); })();
   const meses = []; for (let m = desde; m <= mesAtual;) { meses.push(m); const x = new Date(m + '-15T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() + 1); m = x.toISOString().slice(0, 7); }
