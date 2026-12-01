@@ -389,7 +389,7 @@ async function relMes(mes){aguardeT(true,'Abrindo '+mesLongo(mes)+'…');let r;t
   const c=(v,cor,s='')=>v?`<span style="color:${cor}">${s}${brl(v)}</span>`:'<span class="mut">—</span>';
   abreModal(`<div style="display:flex;align-items:flex-start;gap:10px"><div style="flex:1"><div style="font-size:12px;color:#64748b">Relatório de inadimplência</div><h2 style="margin:2px 0 0;font-size:21px">${mesLongo(mes)}</h2><div class="mut" style="font-size:13px">${dbr(r.d0)} → ${dbr(r.d1)}</div></div><button onclick="imprimeRelMes()">Imprimir</button><button onclick="fechaModal()">Fechar</button></div>
    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:14px">${[['Em atraso no início',brl(r.ini),'#0f172a'],['Entrou',brl(r.entrou),'#b91c1c'],['Pago',brl(r.pago),'#15803d'],['Renegociado',brl(r.reneg),'#0369a1'],['Encerrado',brl(r.enc),'#64748b'],['Em atraso no fim',brl(r.fim),'#0f172a']].map(([l,v,cor])=>`<div style="border:1px solid var(--ln);border-radius:9px;padding:10px 12px"><div style="font-size:12px;color:#64748b">${l}</div><div style="font-weight:700;font-size:17px;color:${cor}">${v}</div></div>`).join('')}</div>
-   <div class="mut" style="margin-top:6px;font-size:12px">O cliente pagou ${brl(r.pago_v)} nas parcelas atrasadas (com multa e juros). ${r.acordos_total_n?`Acordos feitos no mês: ${r.acordos_total_n}, somando ${brl(r.acordos_total)}.`:''}</div>
+   <div class="mut" style="margin-top:6px;font-size:12px">O cliente pagou ${brl(r.pago_v)} nas parcelas atrasadas (com multa e juros). ${r.acordos_total_n?`Acordos efetivados no mês (1ª parcela paga): ${r.acordos_total_n}, somando ${brl(r.acordos_total)}.`:''}</div>
    <div class="dsl">Tempo de atraso no fim do mês</div>
    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">${F.map(([l,[v,n]])=>`<div style="border:1px solid var(--ln);border-radius:9px;padding:10px 12px"><div style="font-size:12px;color:#64748b">${l}</div><div style="font-weight:700">${brl(v)}</div><div class="mut">${n} contrato(s) · ${Math.round(v/tf*100)}%</div></div>`).join('')}</div>
    <div class="dsl">Contrato por contrato (${L.length})</div>
@@ -2259,11 +2259,11 @@ async function salvaAjAc(){const aj=[...document.querySelectorAll('#aj_l tr.ajl'
 async function textoAc(){const b=event.target;b.disabled=true;b.textContent='Escrevendo…';try{const r=await api('acerto/'+AC.mes+'/texto',{method:'POST'});$('#aj_tx').value=r.texto;AC.texto=r.texto}finally{b.disabled=false;b.textContent='Escrever o texto com IA'}}
 async function fechaAc(){if(AC.pendentes)return alert('Há '+AC.pendentes+' lançamento(s) não identificados. Diga o que são antes de fechar.');
   const [rr,rv]=resultadoAc();if(!confirm(`Fechar ${nomeMesAc(AC.mes)}?\n\nRecebido: ${brl(AC.totE)}\nServiços da Inerente: ${brl(AC.totServ)}\n${rr}: ${brl(rv)}\n\nEsse resultado vira o saldo anterior do mês seguinte.`))return;
-  await api('acerto/'+AC.mes+'/fechar',{method:'POST'});await salvaAcOD();telaAcerto(AC.mes)}
+  await carregaInadAc(AC.mes);await api('acerto/'+AC.mes+'/fechar',{method:'POST',body:{inad:ACI&&ACI.mes===AC.mes?ACI.r:null}});AC=await api('acerto/'+AC.mes);await salvaAcOD();telaAcerto(AC.mes)}
 async function reabreAc(){if(!confirm('Reabrir '+nomeMesAc(AC.mes)+'? O mês seguinte passa a ver o saldo de novo só quando você fechar outra vez.'))return;await api('acerto/'+AC.mes+'/reabrir',{method:'POST'});telaAcerto(AC.mes)}
 let ACI=null;
-async function carregaInadAc(mes){if(ACI&&ACI.mes===mes&&Date.now()-ACI.t<6e5)return;try{ACI={mes,t:Date.now(),r:await api('cobranca/relatorio?mes='+mes,{silencioso:true})}}catch(e){ACI=null}}
-function cardInadAc(){const r=ACI&&ACI.mes===AC.mes?ACI.r:null;if(!r)return '';const db=d=>d.slice(8,10)+'/'+d.slice(5,7);
+async function carregaInadAc(mes){if(AC&&AC.mes===mes&&AC.fechado&&AC.inad)return;if(ACI&&ACI.mes===mes&&Date.now()-ACI.t<6e5)return;try{ACI={mes,t:Date.now(),r:await api('cobranca/relatorio?mes='+mes,{silencioso:true})}}catch(e){ACI=null}}
+function cardInadAc(){const r=AC.fechado&&AC.inad?AC.inad:ACI&&ACI.mes===AC.mes?ACI.r:null;if(!r)return '';const db=d=>d.slice(8,10)+'/'+d.slice(5,7);
   const pc=(a,b)=>b?((a/b-1)*100>=0?'+':'−')+Math.abs((a/b-1)*100).toFixed(1).replace('.',',')+'%':'';const F=Object.values(r.faixas);
   const ate60=F.slice(0,2).reduce((s,x)=>s+x[0],0),mais60=F.slice(2).reduce((s,x)=>s+x[0],0),n60=F.slice(0,2).reduce((s,x)=>s+x[1],0),m60=F.slice(2).reduce((s,x)=>s+x[1],0);
   const mv=(l,v,sn)=>v?`<tr><td>${l}</td><td class="r">${sn}${n2b(v)}</td></tr>`:'';
@@ -2275,7 +2275,7 @@ function cardInadAc(){const r=ACI&&ACI.mes===AC.mes?ACI.r:null;if(!r)return '';c
    ${mv('Entrou em atraso e não foi pago até o fim do mês',r.entrou,'+')}${mv('Atraso antigo pago pelos clientes',r.pago,'−')}${mv('Atraso antigo renegociado em acordo',r.reneg,'−')}${mv('Encerrado (distrato ou retomada)',r.enc,'−')}
    <tr><td><b>Em atraso em ${db(r.d1)}</b></td><td class="r"><b>${n2b(r.fim)}</b></td></tr></table>
    <table class="act" style="margin-top:6px"><tr class="mu"><td>TEMPO DE ATRASO EM ${db(r.d1)}</td><td></td></tr><tr><td>Pré-cobrança (até 60 dias) · ${n60} contratos</td><td class="r">${n2b(ate60)}</td></tr><tr><td>Cobrança (mais de 60 dias) · ${m60} contratos</td><td class="r">${n2b(mais60)}</td></tr></table>
-   ${r.acordos_total_n?`<p style="margin:6px 0 0">Acordos feitos no mês: ${r.acordos_total_n}, somando ${n2b(r.acordos_total)}.</p>`:''}
+   ${r.acordos_total_n?`<p style="margin:6px 0 0">Acordos efetivados no mês (1ª parcela paga): ${r.acordos_total_n}, somando ${n2b(r.acordos_total)}.</p>`:''}
    <p style="margin:4px 0 0;font-size:11px;color:#888">Valor das parcelas em atraso, sem multa e juros.</p></div>`}
 function cardResumoAc(){const c=AC.comparativo,a=c.atual,p=c.anterior,ma=p?nomeMesAc(p.mes).split('/')[0]:'',mm=nomeMesAc(AC.mes).split('/')[0];
   const lin=(r,va,vb,qtd)=>{const v=vb==null?'':qtd?((va-vb>=0?'+':'')+(va-vb)):(vb?((va/vb-1)*100>=0?'+':'−')+Math.abs((va/vb-1)*100).toFixed(1).replace('.',',')+'%':'');return `<tr><td>${r}</td><td class="r">${vb==null?'—':qtd?vb:n2b(vb)}</td><td class="r">${qtd?va:n2b(va)}</td><td class="r">${v}</td></tr>`};

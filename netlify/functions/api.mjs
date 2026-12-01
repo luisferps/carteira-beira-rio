@@ -1952,11 +1952,14 @@ async function relatorioCobranca(url) {
   const hoje = hojeBR();
   const T = await ajustaValores(await q(`
     with pg as (select titulo_id, min(coalesce(confirmada_em, saque_em, vencimento_boleto))::text em, sum(valor_pago)::numeric v from carteira.pagamentos where conferente='luis' group by titulo_id),
-         ac as (select o.id tid, min(a.data_acordo)::text em from carteira.acordos a, unnest(a.titulos_origem) o(id) where a.conferente='luis' group by o.id),
+         ef as (select a.id, (select min(coalesce(g.confirmada_em, g.saque_em, g.vencimento_boleto))::text from carteira.pagamentos g where g.conferente='luis'
+                  and g.titulo_id=(select t2.id from carteira.titulos t2 where t2.acordo_id=a.id order by t2.vencimento, t2.numero limit 1)) em from carteira.acordos a where a.conferente='luis'),
+         /* acordo só vale (e tira a dívida do atraso) quando o termo está assinado e a 1ª parcela foi paga: a data é a do pagamento */
+         ac as (select o.id tid, min(ef.em) em from carteira.acordos a join ef on ef.id=a.id, unnest(a.titulos_origem) o(id) where a.conferente='luis' and ef.em is not null group by o.id),
          corr as (select distinct on (contrato, grupo, a_partir) contrato, grupo, a_partir, novo_valor from carteira.correcoes where conferente='luis' order by contrato, grupo, a_partir, id desc)
     select t.id, t.contrato, t.grupo, t.numero, t.total, t.vencimento::text vencimento, t.valor_face, a.data_acordo::text inicio_acordo, to_jsonb(a)->'reajustes_anuais' reajustes_anuais,
       coalesce((select novo_valor from corr where corr.contrato=t.contrato and corr.grupo=t.grupo and corr.a_partir<=t.numero order by corr.a_partir desc limit 1), t.valor_face) valor,
-      (pg.titulo_id is not null) pago, pg.em pago_em, pg.v pago_v, ac.em reneg_em,
+      (pg.titulo_id is not null) pago, pg.em pago_em, pg.v pago_v, ac.em reneg_em, (select ef.em from ef where ef.id=t.acordo_id) ac_ef,
       (select coalesce(min(e.data)::text,'1900-01-01') from carteira.eventos e join carteira.titulos t0 on t0.id=e.a_partir_titulo where e.contrato=t.contrato and e.conferente='luis' and e.tipo='encerramento' and t.grupo<>'acordo' and t.vencimento >= t0.vencimento having count(*)>0) enc_em,
       (t.grupo='acordo' and exists (select 1 from carteira.acordos a2 where a2.id=t.acordo_id and coalesce(a2.tipo,'')<>'repactuacao' and cardinality(a2.titulos_origem)=1 and (select count(*) from carteira.titulos t2 where t2.acordo_id=a2.id)=1)) ac_um,
       exists (select 1 from carteira.eventos e join carteira.titulos t0 on t0.id=e.a_partir_titulo where e.contrato=t.contrato and e.conferente='luis' and e.tipo='encerramento'
@@ -1969,7 +1972,8 @@ async function relatorioCobranca(url) {
   const P = [];
   for (const t of T) {
     if (entradaAcordo(t) || t.desfeito) continue; /* venda desfeita desde a primeira parcela não é inadimplência */
-    const e = somaDia(t.vencimento, 1);
+    if (t.grupo === 'acordo' && !t.ac_ef) continue; /* acordo ainda não efetivado: a dívida segue nas parcelas de origem */
+    let e = somaDia(t.vencimento, 1); if (t.grupo === 'acordo' && t.ac_ef > e) e = t.ac_ef;
     const saidas = [[t.pago ? (t.pago_em || t.vencimento) : null, 'pago'], [t.reneg_em, 'reneg'], [t.enc_em, 'enc']].filter(s => s[0]).sort((a, b) => a[0].localeCompare(b[0]));
     const [x, como] = saidas[0] || [null, null];
     if (x && x <= e) continue; /* pago no prazo (ou até o dia seguinte): nunca ficou em atraso */
@@ -1980,7 +1984,8 @@ async function relatorioCobranca(url) {
   const casos = await q(`select contrato, (criado_em at time zone 'America/Sao_Paulo')::date::text ini, (encerrado_em at time zone 'America/Sao_Paulo')::date::text fim from carteira.cobranca_casos`);
   const naCampanha = (c, d) => casos.some(k => k.contrato === c && k.ini <= d && (!k.fim || k.fim >= d));
   const pagos = await q(`select t.contrato, coalesce(g.confirmada_em, g.saque_em, g.vencimento_boleto)::text d, g.valor_pago::numeric v, t.grupo from carteira.pagamentos g join carteira.titulos t on t.id=g.titulo_id where g.conferente='luis' and coalesce(g.confirmada_em, g.saque_em, g.vencimento_boleto) is not null`);
-  const acordos = await q(`select contrato, data_acordo::text d, valor_acordado::numeric v, tipo from carteira.acordos where conferente='luis'`);
+  const acordos = await q(`select a.contrato, (select min(coalesce(g.confirmada_em, g.saque_em, g.vencimento_boleto))::text from carteira.pagamentos g where g.conferente='luis'
+      and g.titulo_id=(select t2.id from carteira.titulos t2 where t2.acordo_id=a.id order by t2.vencimento, t2.numero limit 1)) d, a.valor_acordado::numeric v, a.tipo from carteira.acordos a where a.conferente='luis'`).then(L => L.filter(a => a.d));
   const divida = d => { const M = {}; for (const p of P) if (p.e <= d && (!p.x || p.x > d)) { const m = M[p.c] || (M[p.c] = { v: 0, n: 0, dias: 0 }); m.v = R2(m.v + p.v); m.n++; m.dias = Math.max(m.dias, Math.round((new Date(d) - new Date(p.venc)) / 864e5)) } return M; };
   const mesAtual = hoje.slice(0, 7), desde = /^\d{4}-\d{2}$/.test(url.searchParams.get('desde') || '') ? url.searchParams.get('desde') : (() => { const x = new Date(hoje + 'T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() - 11); return x.toISOString().slice(0, 7); })();
   const meses = []; for (let m = desde; m <= mesAtual;) { meses.push(m); const x = new Date(m + '-15T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() + 1); m = x.toISOString().slice(0, 7); }

@@ -340,6 +340,13 @@ export function criaAcerto({ q, asaas, json, log, dev }) {
         await q(`update carteira.acerto_meses set fechado_em=null, dados=null where mes=$1`, [mes]);
         return json({ ok: true });
       }
+      /* foto da inadimplência que foi no relatório: fica gravada com o mês fechado e não muda mais */
+      if (p[2] === 'inad' && m === 'POST') {
+        if (!fechado) return json({ erro: 'Só grava a inadimplência de mês fechado.' }, 400);
+        const r = body?.inad; if (!r || !isFinite(+r.fim) || !isFinite(+r.ini)) return json({ erro: 'Inadimplência inválida' }, 400);
+        await q(`update carteira.acerto_meses set dados = jsonb_set(dados, '{inad}', $2::jsonb) where mes=$1`, [mes, JSON.stringify(r)]);
+        return json({ ok: true });
+      }
       if (fechado) return json({ erro: 'Este mês já está fechado. Reabra para mexer.' }, 400);
       if (p[2] === 'carregar' && m === 'POST') {
         const prazo = Date.now() + 7000;
@@ -375,6 +382,7 @@ export function criaAcerto({ q, asaas, json, log, dev }) {
         if (A.entradas.some(x => x.provisorio)) return json({ erro: 'Há cobrança paga que ainda não foi lançada na parcela. Lance o pagamento no contrato (ou espere o lançamento automático) e atualize.' }, 400);
         if (A.entradas.some(x => x.sem_boleto)) return json({ erro: 'Há recebimentos sem o boleto identificado. Clique em "Atualizar do Asaas".' }, 400);
         if (mes >= new Date().toISOString().slice(0, 7)) return json({ erro: 'O mês ainda não terminou.' }, 400);
+        if (body?.inad && isFinite(+body.inad.fim)) A.inad = body.inad;
         await q(`update carteira.acerto_meses set fechado_em=now(), por='luis', saldo=$2, dados=$3 where mes=$1`, [mes, A.resultado, JSON.stringify(A)]);
         await q(`insert into carteira.acerto_hist values($1,$2,$3,$4,$5,$6,$7,$8) on conflict (mes) do update set recebido=excluded.recebido, boletos=excluded.boletos, mensais=excluded.mensais,
                  anuais=excluded.anuais, cobrancas=excluded.cobrancas, entradas=excluded.entradas, contratos=excluded.contratos`,
