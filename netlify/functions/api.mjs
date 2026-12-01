@@ -1982,7 +1982,7 @@ async function relatorioCobranca(url) {
     for (const c in A) { r.ini = R2(r.ini + A[c].v); D(c) }
     for (const c in B) { r.fim = R2(r.fim + B[c].v); D(c); const dd = B[c].dias, f = dd <= 30 ? '1 a 30 dias' : dd <= 60 ? '31 a 60 dias' : dd <= 90 ? '61 a 90 dias' : dd <= 180 ? '91 a 180 dias' : 'Mais de 180 dias'; r.faixas[f][0] = R2(r.faixas[f][0] + B[c].v); r.faixas[f][1]++ }
     for (const p of P) {
-      if (em(p.e) && (!p.x || p.x > p.e)) { r.entrou = R2(r.entrou + p.v); if (p.ac) r.entrou_ac = R2(r.entrou_ac + p.v); D(p.c).entrou = R2(D(p.c).entrou + p.v) }
+      if (em(p.e) && (!p.x || p.x > p.e)) { r.entrou = R2(r.entrou + p.v); if (p.x && em(p.x)) { const k2 = 'entrou_saiu_' + p.como; r[k2] = R2((r[k2] || 0) + p.v) } if (p.ac) r.entrou_ac = R2(r.entrou_ac + p.v); D(p.c).entrou = R2(D(p.c).entrou + p.v) }
       if (p.x && em(p.x) && p.x > p.e) { const k = p.como === 'pago' ? 'pago' : p.como; r[k] = R2(r[k] + p.v); D(p.c)[k] = R2(D(p.c)[k] + p.v); if (k === 'pago') { r.pago_v = R2(r.pago_v + p.pv); D(p.c).pago_v = R2(D(p.c).pago_v + p.pv) } }
     }
     r.novos_ctr = Object.keys(B).filter(c => !A[c]).length; r.sairam_ctr = Object.keys(A).filter(c => !B[c]).length;
