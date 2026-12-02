@@ -682,6 +682,8 @@ function escolherTitulo(g, D) {
   if (ts.length === 1 && ref && dstr(ts[0].vencimento).slice(0, 7) !== ref.slice(0, 7)) {
     const porData = base.filter(t => t.grupo === ts[0].grupo && dstr(t.vencimento).slice(0, 7) === ref.slice(0, 7));
     if (porData.length === 1) return { t: porData[0], deslocado: true };
+    /* número do boleto aponta parcela de outro mês e a parcela do mês do boleto já está paga: numeração deslocada; não chuta, fica para conferir */
+    if (!porData.length && D.titulos.some(t => t.grupo === ts[0].grupo && dstr(t.vencimento).slice(0, 7) === ref.slice(0, 7))) return { erro: `Boleto marcado ${ts[0].rotulo} (vence em ${dstr(ts[0].vencimento).split('-').reverse().join('/')}), mas foi emitido para ${ref.slice(5, 7)}/${ref.slice(0, 4)} e a parcela desse mês já está paga — numeração deslocada, conferir` };
   }
   if (ts.length === 1) return { t: ts[0] };
   let c = base.filter(t => V.includes(dstr(t.vencimento)) && (r.tipo === 'anual' ? t.grupo === 'anual' : r.tipo === 'entrada' ? t.grupo === 'entrada' : true));
@@ -4109,7 +4111,12 @@ async function titularesAtuais(n, locais) {
 }
 async function pagadorDefinido(n) {
   const [e] = await q(`select id, data::text data, dados, obs from carteira.eventos where contrato=$1 and conferente='luis' and tipo='pagador' order by data desc, id desc limit 1`, [n]).catch(() => []);
-  return e && !e.dados?.padrao && e.dados?.cpf ? { nome: e.dados.nome, cpf: e.dados.cpf, desde: e.data, motivo: e.obs } : null;
+  if (!(e && !e.dados?.padrao && e.dados?.cpf)) return null;
+  /* quem cedeu o contrato não é mais pagador: depois da cessão o boleto sai no nome do novo titular */
+  const ces = await q(`select dados from carteira.eventos where contrato=$1 and conferente='luis' and tipo='cessao'`, [n]).catch(() => []);
+  const cedentes = ces.flatMap(c => [c.dados?.antes, ...String(c.dados?.cedentes || '').split(/\s+e\s+|,|;/)]).map(x => String(x || '').trim()).filter(Boolean);
+  if (cedentes.some(x => mesmoNome(x, e.dados.nome))) return null;
+  return { nome: e.dados.nome, cpf: e.dados.cpf, desde: e.data, motivo: e.obs };
 }
 async function pagadorPadraoAsaas(n) {
   const ev = await pagadorDefinido(n);
