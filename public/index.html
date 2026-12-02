@@ -1102,7 +1102,7 @@ function estado(t){
   const ac=C.acordos.find(a=>(a.titulos_origem||[]).map(Number).includes(Number(t.id)));
   if(ac&&!ehSegVia(ac)){const pago=acordoEfetivo(ac);return ehRep(ac)?(pago?'quitada_repact':'em_repact'):(pago?'quitada_acordo':'em_acordo')}
   if(ac&&C.titulos.some(x=>x.acordo_id==ac.id&&C.pagamentos.some(p=>p.titulo_id==x.id)))return 'paga_atraso';
-  if(sit&&sit.situacao==='em_atraso')return 'em_atraso';
+  if(sit&&sit.situacao==='em_atraso'&&String(t.vencimento).slice(0,10)<hoje)return 'em_atraso';
   if(t.vencimento&&String(t.vencimento).slice(0,10)<hoje)return 'vencida';
   return 'futura';
 }
