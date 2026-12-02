@@ -3079,6 +3079,26 @@ export default async (req) => {
       return json(d);
     }
 
+    /* pagamento lançado na parcela errada (numeração do Asaas deslocada): passa para a parcela certa do mesmo contrato,
+       leva junto o boleto e refaz multa/juros pelo vencimento da parcela nova */
+    if (p[0] === 'pagamento' && p[1] && p[2] === 'mover' && m === 'POST' && real === 'luis') {
+      const [g] = await q('select * from carteira.pagamentos where id=$1 and conferente=$2', [p[1], conf]);
+      if (!g) return json({ erro: 'Pagamento não encontrado' }, 404);
+      const [de] = await q('select * from carteira.titulos where id=$1', [g.titulo_id]);
+      const para = await tituloDoConferente(body.titulo_id, conf);
+      if (!para || !de || para.contrato !== de.contrato) return json({ erro: 'A parcela nova tem que ser do mesmo contrato' }, 400);
+      const [ja] = await q('select id from carteira.pagamentos where titulo_id=$1 and conferente=$2', [para.id, conf]);
+      if (ja) return json({ erro: 'A parcela nova já tem pagamento' }, 409);
+      const cob = +g.valor_cobranca || +para.valor_face, pago = +g.valor_pago;
+      const s = encargosAuto(cob, pago, dstr(para.vencimento), dstr(g.pago_cliente_em || g.confirmada_em), false);
+      await q(`update carteira.pagamentos set titulo_id=$2, multa_paga=$3, juros_pago=$4, honorarios_pago=$5, desconto_dado=$6, salvo_em=now() where id=$1`,
+        [g.id, para.id, s.multa_paga, s.juros_pago, s.honorarios_pago, s.desconto_dado]);
+      if (g.id_asaas) await q('update carteira.boletos set titulo_id=$2 where id_asaas=$1', [g.id_asaas, para.id]);
+      await q(`delete from carteira.conferencia_titulo where conferente=$1 and titulo_id=$2 and situacao='paga'`, [conf, de.id]);
+      await q(`insert into carteira.conferencia_titulo(conferente, titulo_id, situacao) values ($1,$2,'paga') on conflict (conferente, titulo_id) do update set situacao='paga', salvo_em=now()`, [conf, para.id]);
+      await log(conf, 'pagamento_movido', { id: g.id, de: de.id, para: para.id, antes: g, motivo: body.motivo || null });
+      return json({ ok: true, ...s });
+    }
     if (p[0] === 'pagamento' && m === 'POST') {
       const t = await tituloDoConferente(body.titulo_id, conf);
       if (!t) return json({ erro: 'Parcela não encontrada' }, 404);
