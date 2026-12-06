@@ -311,7 +311,7 @@ export function criaAcerto({ q, asaas, json, log, dev }) {
       qtd_mensais: A.E.mensal.qtd, qtd_anuais: A.E.anual.qtd, qtd_cobrancas: A.E.cobranca.qtd };
     const prompt = `Escreva o quadro "Resumo do mês" do relatório de acerto da carteira do Condomínio Beira Rio, para o André (dono da carteira, FCA). Três parágrafos curtos (no máximo 3 frases cada), português do Brasil, tom direto e profissional. Fale SÓ dos recebimentos e do que explica a diferença em relação ao mês anterior e ao ano (composição: mensais, anuais/intermediárias, cobranças/acordos, entradas, cessões). Nunca fale do acerto da Inerente, dos serviços ou de saídas. Use valores em reais no formato R$ 1.234,56 e variações em %. Não invente nada além dos dados. Devolva só os três parágrafos separados por linha em branco.\n\nDADOS:\n${JSON.stringify(dados)}`;
     const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-5', max_tokens: 900, messages: [{ role: 'user', content: prompt }] }) });
+      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5', max_tokens: 900, messages: [{ role: 'user', content: prompt }] }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) return { erro: d.error?.message || 'IA respondeu ' + r.status };
     const texto = (d.content || []).map(x => x.text || '').join('').trim();
