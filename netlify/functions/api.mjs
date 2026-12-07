@@ -3347,6 +3347,9 @@ export default async (req) => {
         if (g && !g.deleted) { await excluirBoleto(b.id_asaas, conf, 'Proposta ' + (pr.dados?.termo || pr.id) + ' desfeita'); cancelados.push(g.invoiceNumber || b.id_asaas); }
       }
       await q('delete from carteira.propostas where id=$1 and conferente=$2', [p[1], conf]);
+      /* o termo editado e salvo desta proposta vai junto: senão a próxima proposta, que reaproveita o número, abre o texto antigo */
+      if (pr.dados?.termo && !(await q('select 1 from carteira.acordos where termo=$1 and contrato=$2', [pr.dados.termo, pr.contrato]).catch(() => [])).length)
+        await q('delete from carteira.termos_arq where termo=$1 and contrato=$2', [pr.dados.termo, pr.contrato]).catch(() => {});
       await log(conf, 'proposta_apagada', { id: p[1], termo: pr.dados?.termo, boletos_cancelados: cancelados });
       if (pr.dados?.termo) await anotaCobranca(pr.contrato, 'acordo', `Proposta ${pr.dados.termo} desfeita${cancelados.length ? ' (boleto cancelado no Asaas)' : ''}.`, null).catch(() => {});
       return json({ ok: true, boletos_cancelados: cancelados });
