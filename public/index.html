@@ -2169,7 +2169,7 @@ const nomeMesAc=m=>MESES_AC[+m.slice(5)-1]+'/'+m.slice(0,4);
 const n2b=v=>(+v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const CAT_E_AC={entrada:'Entrada',mensal:'Mensal',anual:'Intermediária',cobranca:'Cobrança',contrato:'Contrato (cessão)',revisar:'Não identificado'};
 const CAT_S_AC={andre:'André Darlan · FCA',luis:'Luis Fernando · Inerente',lucikelly:'Lucikelly · salário',imposto:'Impostos da folha · Lucikelly',devolucao:'Devoluções de terreno',saneago:'Saneago',equatorial:'Equatorial',telefone:'Telefone',outro_inerente:'Outra despesa da Inerente',indenizacao:'Indenização · Banco do Brasil',conta_fca:'Contas a pedido do André · FCA',taxas:'Custos da Conta',revisar:'Não identificado'};
-function mesPadraoAc(){const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);return d.toISOString().slice(0,7)}
+function mesPadraoAc(){return new Date(Date.now()-3*36e5).toISOString().slice(0,7)}
 async function telaAcerto(mes){
   mes=mes||mesPadraoAc();app.innerHTML='<div class="card">Carregando…</div>';
   AC=await api('acerto/'+mes);await carregaInadAc(mes);
