@@ -974,7 +974,7 @@ async function configuraPastaTermos(){if((await estadoOneDrive()).configuravel){
 async function registraTermosPasta(){await carregaTermo();const od=await estadoOneDrive(),hP=od.conectado?null:await pastaTermoLocal(od);if(!od.conectado&&!hP)return alert('Pasta Negociações não escolhida.');
   const L=await api('manutencao/termos');if(!Array.isArray(L)||!L.length)return alert('Nenhum termo de renegociação encontrado.');const C0=C,ok=[],er=[];const el=$('#tmorg');if(el)el.innerHTML='<div class="aviso" style="margin-top:8px">Gravando os termos na pasta (Word e PDF)… aguarde, leva uns segundos por termo.</div>';
   for(const x of L){try{C=await api('contrato/'+x.contrato);C.clientes=await api('clientes?contrato='+x.contrato).catch(()=>[]);const d=acordoParaTermo(x.id);if(!d){er.push(x.termo+': acordo não encontrado');continue}
-    const h=await htmlSalvo(x.termo);const r=od.conectado?await gravaTermoOnline(d,h,od):await window.gravaTermoNaPasta(d,h||undefined,hP);if(r.ok){ok.push(r.caminho);await api('manutencao/termos',{method:'POST',body:{termo:x.termo}}).catch(()=>{})}else er.push(x.termo+': '+r.erro)}catch(e){er.push(x.termo+': '+e.message)}}
+    const h=await htmlSalvo(x.termo,d);const r=od.conectado?await gravaTermoOnline(d,h,od):await window.gravaTermoNaPasta(d,h||undefined,hP);if(r.ok){ok.push(r.caminho);await api('manutencao/termos',{method:'POST',body:{termo:x.termo}}).catch(()=>{})}else er.push(x.termo+': '+r.erro)}catch(e){er.push(x.termo+': '+e.message)}}
   C=C0;$('#tmorg')&&($('#tmorg').innerHTML='');avisoTermos();alert((ok.length?ok.length+' termo(s) registrados (Word e PDF) em OneDrive\\Beira Rio ADM\\Documentos:\n'+ok.join('\n'):'')+(er.length?'\n\nNão consegui:\n'+er.join('\n'):''))}
 function modalPagadores(){const L=window._PGO||[];
   abreModal(`<div class="bt" style="align-items:center"><h3 style="flex:1">Em nome de quem saem os boletos</h3><button onclick="fechaModal()">Fechar</button></div>
@@ -1795,10 +1795,12 @@ async function salvaProposta(){const d=window._salvaAcordoDados();if(!d.parcelas
 function A0T(aid){return C.acordos.find(a=>a.id==aid)?.termo||''}
 function tArq(termo){return (C.termosArq||[]).find(x=>x.termo===termo)}
 /* só usa o texto salvo quando foi editado à mão; a cópia automática (nome 'auto') é refeita com o texto atual do sistema */
-async function htmlSalvo(termo){const x=termo&&tArq(termo);if(!x||x.nome==='auto')return null;const r=await api('termo-arq/'+encodeURIComponent(termo));return r.html||null}
+/* termo editado e salvo: só vale se ainda tem o valor atual da proposta/acordo; se a proposta foi recalculada, o termo é refeito pelo sistema */
+async function htmlSalvo(termo,d){const x=termo&&tArq(termo);if(!x||x.nome==='auto')return null;const r=await api('termo-arq/'+encodeURIComponent(termo));const h=r.html||null;
+  const v=+(d&&(d.valor_acordado??d.valor));if(h&&v>0&&!h.includes(v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}))){window._TERMO_VELHO=termo;return null}return h}
 /* Word ou PDF do termo: o usuário escolhe onde salvar */
 function aguardeT(on,txt){let el=document.getElementById('aguardeT');if(!on){el&&el.remove();return}if(!el){el=document.createElement('div');el.id='aguardeT';el.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:12px 18px;border-radius:10px;z-index:99999;font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,.3)';document.body.appendChild(el)}el.textContent=txt||'Gerando o termo… aguarde alguns segundos'}
-async function termoComo(d,tipo){try{await carregaTermo();const h=await htmlSalvo(d?.termo);const o=window.showSaveFilePicker;if(o)window.showSaveFilePicker=async(...a)=>{const r=await o(...a);aguardeT(true,tipo==='pdf'?'Gerando o PDF… aguarde alguns segundos':'Gerando o Word… aguarde');return r};else aguardeT(true);try{const r=await window.salvaTermoComo(d,h||undefined,tipo);aguardeT(true,'Termo salvo.');setTimeout(()=>aguardeT(false),2500);return r}finally{if(o)window.showSaveFilePicker=o}}catch(e){aguardeT(false);console.error(e);alert('Erro ao gerar o termo: '+e.message)}}
+async function termoComo(d,tipo){try{await carregaTermo();const h=await htmlSalvo(d?.termo,d);const o=window.showSaveFilePicker;if(o)window.showSaveFilePicker=async(...a)=>{const r=await o(...a);aguardeT(true,tipo==='pdf'?'Gerando o PDF… aguarde alguns segundos':'Gerando o Word… aguarde');return r};else aguardeT(true);try{const r=await window.salvaTermoComo(d,h||undefined,tipo);aguardeT(true,'Termo salvo.');setTimeout(()=>aguardeT(false),2500);return r}finally{if(o)window.showSaveFilePicker=o}}catch(e){aguardeT(false);console.error(e);alert('Erro ao gerar o termo: '+e.message)}}
 /* registra o termo (Word + PDF) na pasta Renegociações do OneDrive */
 async function gravaTermoOnline(d,html,od){const contrato=C.contrato.numero,F=await window.termoBlobs(d,html||undefined);
   const termo=String(d.termo).replace(/[^\w.-]/g,'_');
@@ -1807,14 +1809,14 @@ async function gravaTermoOnline(d,html,od){const contrato=C.contrato.numero,F=aw
   return {ok:true,caminho:'Contratos\\Negociações'};
 }
 async function termoNaPasta(d,hP){aguardeT(true,'Gravando o termo (Word e PDF) na pasta do OneDrive… aguarde');let r;
-  try{await carregaTermo();const h=await htmlSalvo(d?.termo),od=await estadoOneDrive();
+  try{await carregaTermo();const h=await htmlSalvo(d?.termo,d),od=await estadoOneDrive();
     r=od.conectado?await gravaTermoOnline(d,h,od):await window.gravaTermoNaPasta(d,h||undefined,hP);
   }catch(e){r={erro:e.message}}finally{aguardeT(false)}
   if(r.ok&&d?.termo)api('manutencao/termos',{method:'POST',body:{termo:d.termo}}).catch(()=>{});
   if(r.ok)alert('Termo '+(d.termo||'')+' (Word e PDF) registrado na pasta OneDrive\\Beira Rio ADM\\Documentos\\'+r.caminho+'.');
   else alert('Não consegui registrar o termo na pasta do OneDrive ('+r.erro+'). O termo continua salvo no sistema; use o botão "Registrar na pasta" no acordo para tentar de novo.');return r}
 async function termoNaPastaClique(d){await carregaTermo();return termoNaPasta(d,await pastaTermoLocal(await estadoOneDrive()))}
-async function editaTermo(d){if(!d?.termo)return alert('Este acordo não tem número de termo.');await carregaTermo();let h=await htmlSalvo(d.termo);try{if(!h)h=window.htmlTermo(d)}catch(e){return alert(e.message)}
+async function editaTermo(d){if(!d?.termo)return alert('Este acordo não tem número de termo.');await carregaTermo();window._TERMO_VELHO=null;let h=await htmlSalvo(d.termo,d);try{if(!h)h=window.htmlTermo(d)}catch(e){return alert(e.message)}if(window._TERMO_VELHO)setTimeout(()=>alert('O termo editado que estava salvo tinha os valores antigos da proposta. Ele foi refeito com os valores atuais — revise e clique em Salvar.'),300);
   PILHA.push($('#modal').innerHTML);
   $('#modal').innerHTML=`<div class="modal"><div class="card" style="max-width:900px;width:96vw">
   <div class="bt" style="align-items:center;position:sticky;top:0;background:var(--card);z-index:2;padding-bottom:8px;border-bottom:1px solid var(--ln)"><h3 style="flex:1;margin:0">Termo ${esc(d.termo)} — editar</h3>
