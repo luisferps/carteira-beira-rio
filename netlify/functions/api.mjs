@@ -2441,6 +2441,14 @@ export default async (req) => {
   const body = m === 'GET' || m === 'DELETE' ? {} : await req.json().catch(() => ({}));
   const real = conf;
   const MODS = usuario && Array.isArray(usuario.modulos) && usuario.modulos.length ? usuario.modulos : null;
+  /* agentes de IA da Inerente (backend do WhatsApp): só consulta, com o login de sistema */
+  if (p[0] === 'agentes' && p[1] === 'consulta' && m === 'POST') {
+    if (!(real === 'luis' || (usuario && usuario.email === 'sistema-whatsapp@carteira.local'))) return json({ erro: 'sem permissão' }, 403);
+    const nome = String(body.nome || ''), entrada = body.entrada || {};
+    if (nome === 'buscar_registros') return json(await buscarRegistros(entrada));
+    if (!['buscar_clientes', 'ver_contrato', 'casos_cobranca'].includes(nome)) return json({ erro: 'consulta desconhecida' }, 400);
+    return json(await ferramentaIA(nome, entrada));
+  }
   let realMod = real;
   if (conf === 'assistente') {
     conf = 'luis';
@@ -3600,6 +3608,12 @@ if (!globalThis.__agentesIA && process.env.AGENTES_IA !== 'off') {
     } catch (e) { }
     return res;
   };
+}
+/* entrega um acesso de 15 min (login de sistema, só consulta) aos agentes de IA do backend; roda a cada 10 min */
+export async function entregaTokenAgentes() {
+  const tok = await tokenSistemaWhats();
+  const r = await fetch(WHATS_BACKEND + '/agentes-ia/api/carteira-token', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'CBR tok:' + tok }, body: JSON.stringify({ base: process.env.URL || '' }) }).catch(e => ({ ok: false, status: e.message }));
+  return { ok: !!r.ok, status: r.status };
 }
 async function tokenSistemaWhats() {
   await garanteUsuarios();
