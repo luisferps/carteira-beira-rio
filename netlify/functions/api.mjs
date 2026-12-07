@@ -3573,6 +3573,34 @@ export const config = { path: ['/api/*'] };
 /* ---------- importação do histórico de conversas do WhatsApp (Evolution, instância LuisFernando) para os casos de cobrança ---------- */
 const WHATS_DESDE = '2026-10-01'; /* a campanha de cobrança começou em outubro/2026: conversa anterior não entra */
 const WHATS_BACKEND = process.env.WHATS_BACKEND || 'https://agentes-de-whatsapp-production.up.railway.app';
+/* Central de Agentes de IA da Inerente: cada chamada de IA da Carteira é registrada no painel "Agentes de IA"
+   (funcionário Financeiro e Relatórios), com custo e o que entrou/saiu. Usa o mesmo login de sistema que a
+   Carteira já usa com o servidor do WhatsApp — sem chave nova. Se o servidor não responder, a Carteira segue normal. */
+let _agTok = null, _agTokEm = 0;
+async function _agToken() { if (_agTok && Date.now() - _agTokEm < 10 * 60e3) return _agTok; _agTok = await tokenSistemaWhats(); _agTokEm = Date.now(); return _agTok; }
+const _agTexto = c => typeof c === 'string' ? c : Array.isArray(c) ? c.map(x => x && (x.type === 'text' ? x.text : x.type === 'image' ? '[imagem]' : x.type === 'document' ? '[documento]' : x.type === 'tool_result' ? '[resultado de ferramenta]' : x.type === 'tool_use' ? '[usa ferramenta ' + x.name + ']' : '')).join(' ') : '';
+if (!globalThis.__agentesIA && process.env.AGENTES_IA !== 'off') {
+  globalThis.__agentesIA = true;
+  const _fetchOrig = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const u = typeof url === 'string' ? url : (url && url.url) || '';
+    if (u.indexOf('api.anthropic.com/v1/messages') === -1) return _fetchOrig(url, opts);
+    const pilha = String(new Error().stack || '');
+    const tarefa = /acerto-lib/.test(pilha) ? 'acerto' : /resumeCasoWhats|importaConversa|cobranca/i.test(pilha) ? 'cobranca' : 'beirario';
+    const t0 = Date.now(); let corpo = null; try { corpo = JSON.parse(opts && opts.body); } catch (e) { }
+    const res = await _fetchOrig(url, opts);
+    try {
+      const j = await res.clone().json().catch(() => ({}));
+      const ult = corpo && Array.isArray(corpo.messages) ? [...corpo.messages].reverse().find(m => m.role === 'user') : null;
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 2500);
+      await _fetchOrig(WHATS_BACKEND + '/agentes-ia/api/registrar', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: 'CBR tok:' + await _agToken() },
+        body: JSON.stringify({ funcionario: 'financeiro', tarefa, origem: 'carteira-beira-rio', modelo: j.model || (corpo && corpo.model), usage: j.usage || null, ms: Date.now() - t0, ok: res.ok,
+          erro: res.ok ? null : ((j.error && j.error.message) || 'HTTP ' + res.status), entrada: _agTexto(ult && ult.content).slice(-2000), saida: _agTexto(j.content).slice(0, 2000) }) }).catch(() => { });
+      clearTimeout(tm);
+    } catch (e) { }
+    return res;
+  };
+}
 async function tokenSistemaWhats() {
   await garanteUsuarios();
   let [u] = await q(`select id from carteira.usuarios where email='sistema-whatsapp@carteira.local'`);
