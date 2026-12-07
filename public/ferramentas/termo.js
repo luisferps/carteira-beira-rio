@@ -49,13 +49,19 @@ window.htmlTermo=function(A0){
   const tab2=tab([1500,3000,3000],['Parcela','Vencimento','Valor (R$)'],A.parcelas.map((x,i)=>[(i+1)+'/'+A.parcelas.length,DBR(x.vencimento),BRL(x.valor)]),['Total','',BRL(A.parcelas.reduce((s,x)=>s+Number(x.valor||0),0))]);
   const hoje=new Date(),dAss=`${hoje.getDate()} de ${MES[hoje.getMonth()]} de ${hoje.getFullYear()}`;
   /* singular quando só uma pessoa assina o termo */
-  const um=dev.length<2,DV=um?'DEVEDOR(A)':'DEVEDORES',oDV=um?'o(a) DEVEDOR(A)':'os DEVEDORES',OD=um?'O(A) DEVEDOR(A)':'Os DEVEDORES',doDV=um?'do(a) DEVEDOR(A)':'dos DEVEDORES',vm=(s1,s2)=>um?s1:s2;
+  /* gênero de cada pessoa: o sexo do cadastro do cliente; sem cadastro, pelo primeiro nome */
+  const dg=x=>String(x||'').replace(/\D/g,'');const NM=['LUCA','JOSHUA','NIKITA','JOSUÁ','BATISTA','JUCA','ÉDIPO'];
+  const fem=x=>{const k=((typeof C!=='undefined'&&C&&C.clientes)||[]).find(c=>dg(c.cpf)&&dg(c.cpf)===dg(x.cpf)||String(c.nome||'').toUpperCase()===String(x.nome||'').toUpperCase());
+    const sx=k&&typeof cliDados==='function'?String(cliDados(k).P?.sexo||''):'';if(/^f/i.test(sx))return true;if(/^m/i.test(sx))return false;
+    const pn=String(x.nome||'').trim().split(/\s+/)[0].toUpperCase();return /A$/.test(pn)&&!NM.includes(pn)};
+  const um=dev.length<2,F1=um&&fem(dev[0]),Fall=dev.length&&dev.every(fem);
+  const DV=um?(F1?'DEVEDORA':'DEVEDOR'):(Fall?'DEVEDORAS':'DEVEDORES'),oDV=um?(F1?'a DEVEDORA':'o DEVEDOR'):(Fall?'as DEVEDORAS':'os DEVEDORES'),OD=um?(F1?'A DEVEDORA':'O DEVEDOR'):(Fall?'As DEVEDORAS':'Os DEVEDORES'),doDV=um?(F1?'da DEVEDORA':'do DEVEDOR'):(Fall?'das DEVEDORAS':'dos DEVEDORES'),vm=(s1,s2)=>um?s1:s2;
   const assin=(n,d)=>V+V+P('_____________________________________________','center')+P(`<b>${esc(n)}</b>`,'center')+P(esc(d),'center');
   return [
     `<h1 style="text-align:center">TERMO DE CONFISSÃO E RENEGOCIAÇÃO DE DÍVIDA</h1>`,P(`<b>Nº ${esc(num)}</b>`,'center'),
     P(`Referente ao Contrato nº ${c.numero} – Condomínio de Chácaras Beira Rio – Quadra ${c.quadra}, Lote ${c.lote}`,'center'),V,
     P('<b>CREDORA: </b>FCA CONSTRUTORA E INCORPORADORA LTDA, pessoa jurídica de direito privado, inscrita no CNPJ sob o nº 46.228.347/0001-97, com sede na Via Gustavo Corção, nº 281, Q26, L01, Condomínio Amin Camargo, Goiânia/GO, neste ato por sua administradora de carteira, INERENTE GESTÃO IMOBILIÁRIA, autorizada à cobrança nos termos do contrato.'),
-    P(`<b>${dev.length>1?'DEVEDORES: ':'DEVEDOR(A): '}</b>`+esc(dev.map(x=>`${x.nome}, inscrito(a) no CPF sob o nº ${fcpf(x.cpf)}`).join('; '))+(um?', já qualificado(a) no Contrato de Origem.':', já qualificados no Contrato de Origem.')),
+    P(`<b>${DV}: </b>`+esc(dev.map(x=>`${x.nome}, ${fem(x)?'inscrita':'inscrito'} no CPF sob o nº ${fcpf(x.cpf)}`).join('; '))+(um?`, já ${F1?'qualificada':'qualificado'} no Contrato de Origem.`:`, já ${Fall?'qualificadas':'qualificados'} no Contrato de Origem.`)),
     P(`As partes acima qualificadas, doravante denominadas CREDORA e ${DV}, celebram o presente Termo de Confissão e Renegociação de Dívida, que se regerá pelas cláusulas seguintes.`),
     T('CLÁUSULA PRIMEIRA – DO CONTRATO DE ORIGEM'),
     P(`${OD} ${um?(outros.length?'é cotitular':'é titular'):'são titulares'} dos direitos do Instrumento Particular de Contrato de Venda e Compra de Unidade de Lote de Terreno nº ${c.numero}, firmado em ${DBR(c.data_assinatura)}, referente à chácara situada na Rua ${esc(String(c.rua||'').replace(/^Rua\s+/i,''))}, Quadra ${c.quadra}, Lote ${c.lote}, do Condomínio de Chácaras Beira Rio, município de Varjão/GO, doravante "Contrato de Origem".`),
@@ -73,7 +79,7 @@ window.htmlTermo=function(A0){
     ...(outros.length?[
     T('CLÁUSULA QUARTA – DA AUSÊNCIA DE NOVAÇÃO E DA SOLIDARIEDADE'),
     P('O presente Termo não importa novação (art. 361 do Código Civil). Trata-se de confissão e parcelamento das parcelas relacionadas na Cláusula Segunda, que continuam regidas pelo Contrato de Origem até o pagamento integral deste acordo, quando então serão consideradas quitadas. Os encargos já vencidos (multa, juros, correção e custo de cobrança) integram o valor confessado.'),
-    P(`Parágrafo primeiro. Permanece íntegra a responsabilidade solidária ${outros.length>1?'dos demais compradores':'do(a) demais comprador(a)'}, ${esc(outros.map(x=>x.nome+(x.cpf?', CPF '+fcpf(x.cpf):'')).join('; '))}, que não ${outros.length>1?'participam':'participa'} deste Termo e ${outros.length>1?'continuam obrigados':'continua obrigado(a)'} pela dívida nos termos do Contrato de Origem. O parcelamento aqui concedido não ${outros.length>1?'os':'o(a)'} exonera nem agrava a sua situação (art. 278 do Código Civil), podendo a CREDORA, em caso de inadimplemento, exigir o saldo de qualquer dos devedores (art. 275 do Código Civil).`),
+    P(`Parágrafo primeiro. Permanece íntegra a responsabilidade solidária ${outros.length>1?'dos demais compradores':(fem(outros[0])?'da outra compradora':'do outro comprador')}, ${esc(outros.map(x=>x.nome+(x.cpf?', CPF '+fcpf(x.cpf):'')).join('; '))}, que não ${outros.length>1?'participam':'participa'} deste Termo e ${outros.length>1?'continuam obrigados':(fem(outros[0])?'continua obrigada':'continua obrigado')} pela dívida nos termos do Contrato de Origem. O parcelamento aqui concedido não ${outros.length>1?'os':(fem(outros[0])?'a':'o')} exonera nem agrava a sua situação (art. 278 do Código Civil), podendo a CREDORA, em caso de inadimplemento, exigir o saldo de qualquer dos devedores (art. 275 do Código Civil).`),
     P('Parágrafo segundo. Permanecem em pleno vigor todas as cláusulas do Contrato de Origem, inclusive as parcelas a vencer, a correção anual, a alienação fiduciária em garantia, que continua recaindo sobre a totalidade do imóvel, e as hipóteses de rescisão.')
     ]:[
     T('CLÁUSULA QUARTA – DA NOVAÇÃO'),
