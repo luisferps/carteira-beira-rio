@@ -1127,8 +1127,15 @@ async function ajustaValores(rows) {
     const mens = ts.filter(t => t.grupo === 'mensal');
     const ms = ks.filter(k => k.grupo === 'mensal').sort((a, b) => a.a_partir - b.a_partir);
     const faces = mens.map(t => +t.valor_face).filter(v => v > 0); let prev = faces.length ? Math.min(...faces) : 0; const fm = [];
-    for (const k of ms) { const t = mens.find(x => +x.numero === +k.a_partir); const data = t?.vencimento || k.data; const nv = +k.novo_valor; if (!/^Diluição/.test(k.obs || '') && prev > 0) fm.push({ data, f: nv / prev }); prev = nv; }
-    const m0 = mens.sort((a, b) => a.numero - b.numero)[0];
+    const m0 = [...mens].sort((a, b) => a.numero - b.numero)[0];
+    const dataK = k => mens.find(x => +x.numero === +k.a_partir)?.vencimento || k.data;
+    /* ano sem correção lançada e sem pagamento: a correção da tabela já valeu nele; a lançada depois é medida a partir desse valor, não da face */
+    const y00 = +String(Cs.find(c => c.numero === n)?.assin || m0?.vencimento || '2000').slice(0, 4), comK = new Set(ms.map(k => +String(dataK(k)).slice(0, 4)));
+    for (const p of P.filter(p => p.contrato === n)) { const t = ts.find(x => String(x.id) === String(p.titulo_id)); if (t?.vencimento) comK.add(+t.vencimento.slice(0, 4)); }
+    let prevY = y00;
+    for (const k of ms) { const data = dataK(k); const nv = +k.novo_valor, y = +String(data).slice(0, 4);
+      for (const yy in FATOR_ANO_S) if (+yy > prevY && +yy < y && !comK.has(+yy)) prev *= FATOR_ANO_S[yy];
+      if (!/^Diluição/.test(k.obs || '') && prev > 0) fm.push({ data, f: nv / prev }); prev = nv; prevY = y; }
     const y0 = +String(Cs.find(c => c.numero === n)?.assin || m0?.vencimento || '2000').slice(0, 4), com = new Set(fm.map(x => +String(x.data).slice(0, 4)));
     for (const p of P.filter(p => p.contrato === n)) { const t = ts.find(x => String(x.id) === String(p.titulo_id)); if (t?.vencimento) com.add(+t.vencimento.slice(0, 4)); }
     const sem = Object.keys(FATOR_ANO_S).map(Number).filter(y => y > y0 && !com.has(y));

@@ -1057,8 +1057,14 @@ async function telaLista(){
 /* correção é UMA por ano, lançada na mensal de janeiro; as anuais herdam o mesmo percentual de todas as correções lançadas antes do vencimento delas */
 function fatoresMensais(){const ms=C.correcoes.filter(c=>c.grupo==='mensal').sort((a,b)=>a.a_partir-b.a_partir);
   const base=Math.min(...C.titulos.filter(t=>t.grupo==='mensal'&&!t.conferente).map(t=>+t.valor_face).filter(v=>v>0));let prev=base;const out=[];
-  for(const k of ms){const t=C.titulos.find(x=>x.grupo==='mensal'&&!x.conferente&&+x.numero===+k.a_partir);const data=t?.vencimento||k.data;const nv=+k.novo_valor;
-    if(!/^Diluição/.test(k.obs||'')&&prev>0)out.push({data,f:nv/prev});prev=nv}return out}
+  /* ano sem correção lançada e sem pagamento: a correção da tabela já valeu nele; a correção lançada depois é medida a partir desse valor, não da face */
+  const dataK=k=>C.titulos.find(x=>x.grupo==='mensal'&&!x.conferente&&+x.numero===+k.a_partir)?.vencimento||k.data;
+  const m0=C.titulos.find(x=>x.grupo==='mensal'&&!x.conferente);const y0=+String(C.contrato.data_assinatura||m0?.vencimento||'2000').slice(0,4);
+  const com=new Set(ms.map(k=>+String(dataK(k)).slice(0,4)));for(const p of C.pagamentos){const t=C.titulos.find(x=>x.id==p.titulo_id);if(t&&(t.grupo==='mensal'||t.grupo==='anual')&&t.vencimento)com.add(+t.vencimento.slice(0,4))}
+  let prevY=y0;
+  for(const k of ms){const data=dataK(k);const nv=+k.novo_valor,y=+String(data).slice(0,4);
+    for(const yy in FATOR_ANO)if(+yy>prevY&&+yy<y&&!com.has(+yy))prev*=FATOR_ANO[yy];
+    if(!/^Diluição/.test(k.obs||'')&&prev>0)out.push({data,f:nv/prev});prev=nv;prevY=y}return out}
 function acrDil(t){let a=0;for(const e of C.eventos||[])if(e.tipo==='repactuacao'&&e.dados?.subtipo==='diluicao')for(const i of e.dados.itens||[])if(+i.titulo_id===+t.id)a+=+i.valor||0;return a}
 /* valor da parcela sem correção: valor do contrato + ajustes que não são correção (anuais diluídas, mudança nos primeiros 12 meses, diluição de dívida) */
 function baseContratual(t,v0){const ass=String(C.contrato?.data_assinatura||'').slice(0,10);let lim='';if(ass){const d=new Date(ass+'T12:00:00');d.setMonth(d.getMonth()+12);lim=d.toISOString().slice(0,10)}
