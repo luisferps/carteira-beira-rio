@@ -143,6 +143,14 @@ export function criaDocumentos({ q, json, log, verificaTermo, infoCadeia, onedri
         }
         return json({ ...r, verificacao });
       }
+      /* termo assinado à mão: a pessoa confere o arquivo e confirma o modo (comum ou com firma reconhecida em cartório) */
+      if (p[0] === 'documento' && p[1] && p[2] === 'modo' && m === 'PUT') {
+        const modo = body?.modo === 'cartorio' ? 'cartorio' : body?.modo === 'comum' ? 'comum' : null; if (!modo) return json({ erro: 'Modo inválido' }, 400);
+        const [d] = await q(`select id, verificacao from carteira.documentos where id=$1 and chave like 'termo_assinado_%'`, [p[1]]); if (!d) return json({ erro: 'Não encontrado' }, 404);
+        if (d.verificacao?.status === 'em_branco') return json({ erro: 'Este arquivo é o termo sem assinatura (gerado pelo sistema). Anexe o termo assinado.' }, 409);
+        const v = { ...(d.verificacao || {}), status: 'fisica', modo, confirmado_por: real, confirmado_em: new Date().toISOString() };
+        await q(`update carteira.documentos set verificacao=$2 where id=$1`, [d.id, v]); await log(real, 'termo_assinatura_fisica', { documento: d.id, modo }); return json(v);
+      }
       if (p[0] === 'documento' && p[1] && p[2] === 'verificacao') {
         const [d] = await q(`select id, contrato, chave, nome, mime, b64, verificacao from carteira.documentos
           where id=$1 and contrato not like 'compra-rascunho:%' and contrato not like 'venda-excluida:%'`, [p[1]]); if (!d) return json({ erro: 'Não encontrado' }, 404);
@@ -150,6 +158,7 @@ export function criaDocumentos({ q, json, log, verificaTermo, infoCadeia, onedri
         if (!(/pdf/i.test(d.mime || '') || /\.pdf$/i.test(d.nome || ''))) return json({ status: 'nao_pdf' });
         const ref=d.verificacao?.onedrive;
         const v = await Promise.resolve().then(async()=>verificaTermo(d.contrato,ref?await onedrive.lerBytes(ref):d.b64,d.chave)).catch(e => ({ status: 'erro', erro: e.message }));
+        if (d.verificacao?.modo && ['sem_assinatura', 'nao_pdf'].includes(v.status)) Object.assign(v, { status: 'fisica', modo: d.verificacao.modo, confirmado_por: d.verificacao.confirmado_por, confirmado_em: d.verificacao.confirmado_em });
         await q(`update carteira.documentos set verificacao=$2 where id=$1`, [d.id, {...d.verificacao,...v}]); return json(v);
       }
       /* liga os arquivos que já estão no OneDrive aos contratos, sem copiar nada para o banco: guarda só a referência.

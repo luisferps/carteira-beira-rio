@@ -2339,7 +2339,10 @@ async function verificaTermoAssinado(contrato, b64, chave) {
     if (!(Array.isArray(sg) && sg.length)) { const [pr] = await q(`select dados->'signatarios' s from carteira.propostas where contrato=$1 and conferente='luis' and regexp_replace(coalesce(dados->>'termo',''),'[^\\w.-]','_','g')=$2 order by id desc limit 1`, [contrato, termo]).catch(() => []); sg = pr?.s; }
     if (Array.isArray(sg) && sg.length) a = { signatarios: sg };
     if (Array.isArray(a?.signatarios) && a.signatarios.length) { const nn = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim(); dev = dev.filter(d => a.signatarios.some(n => nn(n) === nn(d.nome))); } }
-  return { ...comparaDevedores(r, dev), assinaturas: r.assinaturas, conferido_em: new Date().toISOString() };
+  const out = { ...comparaDevedores(r, dev), assinaturas: r.assinaturas, conferido_em: new Date().toISOString() };
+  /* sem assinatura digital e gerado pelo próprio sistema (jsPDF): é o termo em branco, não o assinado */
+  if (out.status === 'sem_assinatura' && /\/Producer\s*\(\s*jsPDF/i.test(Buffer.from(b64, typeof b64 === 'string' ? 'base64' : undefined).toString('latin1'))) out.status = 'em_branco';
+  return out;
 }
 const onedrive = criaOneDrive({q,pool,json:(d,s)=>{const r=json(d,s);r.headers.set('Cache-Control','no-store');return r;}});
 const preparaAnexo = preparaArquivoOneDrive(q);
