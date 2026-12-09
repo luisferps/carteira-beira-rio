@@ -68,7 +68,7 @@ export function criaDocumentos({ q, json, log, verificaTermo, infoCadeia, onedri
         });
         return json(out);
       }
-      if (p[0] === 'documentos' && m === 'GET' && p[1] !== 'cadeia') {
+      if (p[0] === 'documentos' && m === 'GET' && p[1] !== 'cadeia' && p[1] !== 'para-onedrive') {
         const n = url.searchParams.get('contrato');
         const [c] = await q(`select c.numero, c.compradores, c.fonte, ${NT_SQL} nt from carteira.contratos c where c.numero=$1`, [n]);
         if (/^(compra-rascunho|venda-excluida):/.test(n || '')) return json({ erro:'Contrato não encontrado' }, 404);
