@@ -236,6 +236,14 @@ export function criaOneDrive({q,pool,json,fetcher=fetch, env=process.env}) {
       throw new DriveError('O arquivo gravado não corresponde ao envio.',409);
     return {drive:d.drive,id:item.id,nome:item.name,tamanho:item.size,mime:item.file.mimeType,destino:t.destino};
   }
+  /* grava no OneDrive, pelo servidor, um arquivo que estava guardado só no banco */
+  async function gravaBytes(destino,bytes,mime) {
+    const ini=await iniciaArquivo({destino,size:bytes.length,ator:'sistema',contexto:{migracao:true}});
+    const r=await fetcher(ini.url,{method:'PUT',headers:{'Content-Length':String(bytes.length),'Content-Range':`bytes 0-${bytes.length-1}/${bytes.length}`},body:bytes,signal:AbortSignal.timeout(60000)});
+    if(!r.ok) throw new DriveError('O OneDrive não aceitou o arquivo ('+r.status+').',502);
+    const item=await r.json(); const d=await sessao();
+    return {drive:d.drive,id:item.id,nome:item.name,tamanho:item.size,mime:item.file?.mimeType||mime||null,destino};
+  }
   async function lerBytes(ref) {
     const a=await abrirRef(ref);
     if(a.tamanho>20*1024*1024) throw new DriveError('Abra o PDF no validador de assinaturas para conferir este arquivo.');
@@ -316,5 +324,5 @@ export function criaOneDrive({q,pool,json,fetcher=fetch, env=process.env}) {
       at=r['@odata.nextLink']||null;}
     return {drive:d.drive,itens:out};
   }
-  return {rota,temConexao,confirmaConta,abrirRef,confirmaArquivo,lerBytes,listarFilhos};
+  return {rota,temConexao,confirmaConta,abrirRef,confirmaArquivo,lerBytes,listarFilhos,gravaBytes};
 }

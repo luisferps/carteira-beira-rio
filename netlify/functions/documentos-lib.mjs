@@ -239,6 +239,25 @@ export function criaDocumentos({ q, json, log, verificaTermo, infoCadeia, onedri
         return json({ erro: 'Etapa inválida' }, 400);
       }
       if (p[0] === 'documentos' && p[1] === 'cadeia' && m === 'GET' && infoCadeia) return json(await infoCadeia());
+      /* arquivos que ficaram só no banco (enviados com o OneDrive desligado): copia para a pasta certa do OneDrive */
+      if (p[0] === 'documentos' && p[1] === 'para-onedrive' && (m === 'POST' || m === 'GET')) {
+        if (real !== 'luis') return json({ erro: 'Só o administrador' }, 403);
+        if (!onedrive?.gravaBytes || !(await onedrive.temConexao())) return json({ erro: 'Conecte o OneDrive em Documentos primeiro.' }, 409);
+        const onde = `coalesce(b64,'')<>'' and verificacao->'onedrive' is null and contrato ~ '^[0-9]{4}$'`;
+        if (m === 'GET') return json(await q(`select id,contrato,chave,nome,tamanho,enviado_em from carteira.documentos where ${onde} order by id`));
+        const lim = Math.min(Number(body?.limite) || 5, 15), prep = preparaArquivoOneDrive(q), feitos = [], erros = [];
+        for (const d of await q(`select id,contrato,chave,nome,mime,b64 from carteira.documentos where ${onde} order by id limit $1`, [lim])) {
+          try {
+            const { destino } = await prep({ contrato: d.contrato, chave: d.chave, nome: String(d.nome || d.chave).slice(0, 200) });
+            const ref = await onedrive.gravaBytes(destino, Buffer.from(d.b64, 'base64'), d.mime);
+            await q(`update carteira.documentos set verificacao=coalesce(verificacao,'{}'::jsonb)||jsonb_build_object('onedrive',$2::jsonb) where id=$1`, [d.id, JSON.stringify(ref)]);
+            feitos.push({ id: d.id, contrato: d.contrato, onde: [...destino.pastas, ref.nome].join(' / ') });
+          } catch (e) { erros.push({ id: d.id, contrato: d.contrato, chave: d.chave, erro: e.message }); }
+        }
+        const [{ n }] = await q(`select count(*)::int n from carteira.documentos where ${onde}`);
+        await log(real, 'documentos_para_onedrive', { feitos: feitos.length, erros: erros.length });
+        return json({ feitos, erros, restantes: n });
+      }
       if (p[0] === 'documento' && p[1] && m === 'GET') {
         const [r] = await q(`select nome,mime,b64,verificacao->'onedrive' onedrive from carteira.documentos
           where id=$1 and contrato not like 'compra-rascunho:%' and contrato not like 'venda-excluida:%'`, [p[1]]);
