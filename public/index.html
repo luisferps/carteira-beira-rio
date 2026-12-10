@@ -2110,7 +2110,9 @@ async function gravaCreditoDev(auto){const D=window._DEV;if(!D||!D.dev){if(!auto
   await api(ex?'evento/'+ex.id:'evento',{method:ex?'PUT':'POST',body});await recarrega();
   if(auto){const el=document.querySelector('#modal .info');if(el)el.insertAdjacentHTML('beforebegin',`<div class="info" style="background:#ecfdf5;border-color:#a7f3d0;color:#065f46"><b>Devolução gerada:</b> ${brl(D.dev)} em ${D.ps.length} parcela(s), a partir de ${dbr(D.ps[0].venc)}. Se mudar algum valor abaixo, clique em "Atualizar a devolução".</div>`)}
   else{fechaModal();alert('Devolução '+(ex?'atualizada':'gerada')+': '+brl(D.dev)+' em '+D.ps.length+' parcela(s). Aparece no contrato e no módulo Devoluções.')}}
-function modalDevolucao(){const CRD=C.eventos.find(e=>e.tipo==='credito')?.dados||{};const ls=pagoDevolucao(),pago=r2(ls.reduce((a,x)=>a+x.v,0)),meses=new Set(ls.map(x=>x.d.slice(0,7))).size;
+/* prazo da devolução (cláusula 9.3, regra do Luis 10/12/2026): número de mensalidades quitadas — pagas em dia, pagas atrasadas ou quitadas por acordo */
+function mesesPagosDev(){return C.titulos.filter(t=>t.grupo==='mensal'&&['paga','paga_atraso','quitada_acordo','quitada_repact'].includes(estado(t))).length}
+function modalDevolucao(){const CRD=C.eventos.find(e=>e.tipo==='credito')?.dados||{};const ls=pagoDevolucao(),pago=r2(ls.reduce((a,x)=>a+x.v,0)),meses=mesesPagosDev();
   const enc=C.eventos.filter(e=>e.tipo==='encerramento').sort((a,b)=>String(b.data).localeCompare(String(a.data)))[0];
   const v15=dt=>{const[y,m,d]=String(dt||C.hoje).slice(0,10).split('-').map(Number);const x=new Date(Date.UTC(y,m-1+(d<15?0:1),15));return x.toISOString().slice(0,10)};const venc=v15(enc?.data||C.hoje);
   const sec='background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px 20px',tit=t=>`<div style="font-size:12px;font-weight:700;letter-spacing:.6px;color:#64748b;text-transform:uppercase;margin-bottom:12px">${t}</div>`;
@@ -2131,7 +2133,7 @@ function modalDevolucao(){const CRD=C.eventos.find(e=>e.tipo==='credito')?.dados
     <div>${lb('Data do distrato')}<input id="dv_dt" type="date" value="${String(enc?.data||C.hoje).slice(0,10)}" style="${ist}"></div>
     <div>${lb('Nº de parcelas')}<input id="dv_n" inputmode="numeric" value="${CRD.prazo||meses||1}" style="${ist}"></div>
     <div>${lb('1º vencimento')}<input id="dv_vc" type="date" value="${CRD.primeira||venc}" style="${ist}"></div></div>
-    <div style="font-size:12px;color:#64748b;margin-top:8px">Sugestão: ${meses} parcela(s), os meses em que o cliente pagou.</div><div id="dv_parc" style="margin-top:14px"></div></div></div>
+    <div style="font-size:12px;color:#64748b;margin-top:8px">Sugestão: ${meses} parcela(s) — uma para cada mensalidade que o cliente quitou (paga em dia, paga atrasada ou quitada por acordo), cláusula 9.3.</div><div id="dv_parc" style="margin-top:14px"></div></div></div>
   <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:20px;padding-top:14px;border-top:1px solid #e2e8f0"><button onclick="relatorio('devolucao')" style="margin-right:auto">Imprimir / salvar em PDF</button>${!COMO?`<button onclick="modalContratoDev()">Gerar contrato de devolução</button><button class="pri" onclick="gravaCreditoDev()" style="padding:8px 20px">${C.eventos.some(e=>e.tipo==='credito')?'Atualizar a devolução':'Gerar a devolução (crédito e parcelas)'}</button>`:''}</div></div>`);
   const mc=document.querySelector('#modal .card');if(mc){mc.style.width='min(1000px,100%)';mc.style.padding='22px 24px';mc.style.background='#f8fafc'}
   const le=()=>({pago:numBR($('#dv_pg').value)||0,corr:numBR($('#dv_co').value)||0,pm:numBR($('#dv_pm').value)||0,pr:numBR($('#dv_pr').value)||0,modo:$('#dv_md').value,data:$('#dv_dt').value,n:Number($('#dv_n').value)||1,venc:$('#dv_vc').value||venc,ls});
