@@ -2037,6 +2037,14 @@ async function salvaEvento(tipo,eid){const old=eid?C.eventos.find(x=>x.id==eid)?
     setTimeout(async()=>{modalDevolucao();await gravaCreditoDev(true)},300)}}
 
 
+/* valor de hoje do boleto em aberto no Asaas da parcela (mesma conta do Asaas: multa uma vez + juros ao dia sobre o valor do boleto) — o relatório mostra o que o cliente paga no boleto */
+function boletoAbertoDe(t){return (C.boletos||[]).filter(b=>b.titulo_id==t.id&&['PENDING','OVERDUE','AWAITING_RISK_ANALYSIS'].includes(b.status)).sort((a,b)=>String(b.criado_em||'').localeCompare(String(a.criado_em||'')))[0]||null}
+function atrasoPeloBoleto(t,hoje,k){const b=boletoAbertoDe(t);if(!b||!(+b.valor>0))return null;const V=+b.valor,ve=String(b.vencimento).slice(0,10);
+  const dias=ve<hoje?Math.round((new Date(hoje+'T12:00')-new Date(ve+'T12:00'))/864e5):0,tr=x=>Math.floor(x*100+1e-6)/100;
+  const fc=b.multa_cfg||{},jc=b.juros_cfg||{};const fp=b.multa_cfg?+fc.value||0:(b.composicao?0:2),jp=b.juros_cfg?+jc.value||0:1;
+  const xm=dias>0?(String(fc.type).toUpperCase()==='FIXED'?fp:r2(V*fp/100)):0,xj=dias>0?tr(V*jp/100/30*dias):0;
+  const cp=b.composicao;if(cp)return {...k,v:+cp.principal||k.v,co:+cp.correcao||0,mu:r2((+cp.multa||0)+xm),ju:r2((+cp.juros||0)+xj),ho:r2(+cp.cobranca||0),tot:r2(V+xm+xj),bol:b};
+  return {...k,v:k.v,co:r2(Math.max(0,V-k.v)),mu:xm,ju:xj,ho:0,tot:r2(V+xm+xj),bol:b}}
 /* relatórios (abrem em nova aba, prontos para imprimir/salvar em PDF) */
 function relatorio(tipo){const c=C.contrato,hoje=C.hoje;
   const ces=C.eventos.filter(e=>e.tipo==='cessao'&&e.dados?.novos_titulares).sort((x,y)=>String(x.data).localeCompare(String(y.data)));
@@ -2060,7 +2068,7 @@ function relatorio(tipo){const c=C.contrato,hoje=C.hoje;
     const ts=C.titulos.filter(t=>t.vencimento&&estado(t)==='futura'&&!C.pagamentos.some(p=>p.titulo_id==t.id)).sort((a,b)=>String(a.vencimento).localeCompare(String(b.vencimento)));
     const G={entrada:'Entradas',mensal:'Mensais',anual:'Anuais',acordo:'Parcelas de acordo',outra:'Outras'};const por={};let tot=0;
     const rows=ts.map(t=>{const v=valorAno(t);tot+=v;const g=G[t.grupo]||'Outras';por[g]=por[g]||{q:0,v:0};por[g].q++;por[g].v+=v;return `<tr><td>${esc(rot(t))}</td><td>${dbr(t.vencimento)}</td><td class="n">${brl(v)}</td></tr>`}).join('');
-    const atr=C.titulos.filter(t=>t.vencimento&&t.vencimento<=hoje&&['vencida','em_atraso'].includes(estado(t)));const vat=atr.reduce((a,t)=>{const k=atrasoDe(t,hoje);let x=k.tot;if(RELNEG&&k.dias>0&&!k.isenta&&!(k.ho>0.004))x+=custoCobrancaAtual(k);return a+x},0);
+    const atr=C.titulos.filter(t=>t.vencimento&&t.vencimento<=hoje&&['vencida','em_atraso'].includes(estado(t)));const vat=atr.reduce((a,t)=>{const k=atrasoDe(t,hoje);const kb=atrasoPeloBoleto(t,hoje,k);if(kb)return a+kb.tot;let x=k.tot;if(RELNEG&&k.dias>0&&!k.isenta&&!(k.ho>0.004))x+=custoCobrancaAtual(k);return a+x},0);
     const res=`<table><thead><tr><th>Resumo</th><th class="n">Parcelas</th><th class="n">Valor</th></tr></thead><tbody>${Object.entries(por).map(([g,x])=>`<tr><td>${g}</td><td class="n">${x.q}</td><td class="n">${brl(x.v)}</td></tr>`).join('')}</tbody><tfoot><tr><td>Saldo a vencer</td><td class="n">${ts.length}</td><td class="n">${brl(tot)}</td></tr>${atr.length?`<tr><td>Em atraso hoje (com multa, juros e custo de cobrança)</td><td class="n">${atr.length}</td><td class="n">${brl(vat)}</td></tr><tr><td>Saldo devedor total</td><td class="n">${ts.length+atr.length}</td><td class="n">${brl(tot+vat)}</td></tr>`:''}</tfoot></table>`;
     corpo=ts.length?`${res}<table style="margin-top:14px"><thead><tr><th>Parcela</th><th>Vencimento</th><th class="n">Valor</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td colspan="2">Total a vencer (${ts.length} parcela${ts.length==1?'':'s'})</td><td class="n">${brl(tot)}</td></tr></tfoot></table>
      <div class="obs">Valores das parcelas a vencer pelo valor vigente em ${dbr(hoje)}. As mensais e anuais são reajustadas todo mês de janeiro pelo IGP-M/FGV (mais 2% ao ano se houver atraso no período), conforme o contrato; por isso o valor futuro pode ser maior que o mostrado.</div>`:(atr.length?res:'<p><b>Nenhuma parcela a vencer.</b></p>')}
@@ -2073,10 +2081,10 @@ function relatorio(tipo){const c=C.contrato,hoje=C.hoje;
   else{titulo='Relatório de valores em atraso';
     const ts=C.titulos.filter(t=>t.vencimento&&t.vencimento<=hoje&&['vencida','em_atraso'].includes(estado(t))).sort((a,b)=>String(a.vencimento).localeCompare(String(b.vencimento)));
     let T={v:0,co:0,mu:0,ju:0,ho:0,tot:0};
-    const rows=ts.map(t=>{const k0=atrasoDe(t,hoje),k={v:k0.v,mu:k0.mu,ju:k0.ju,co:k0.co,ho:k0.ho,tot:k0.tot,dias:k0.dias,e:k0.e};if(RELNEG&&k.dias>0&&!k0.isenta&&!(k.ho>0.004)){k.ho=custoCobrancaAtual(k);k.tot+=k.ho}for(const x in T)T[x]+=k[x];
+    let nb=0;const rows=ts.map(t=>{const k0=atrasoDe(t,hoje);let k={v:k0.v,mu:k0.mu,ju:k0.ju,co:k0.co,ho:k0.ho,tot:k0.tot,dias:k0.dias,e:k0.e};const kb=atrasoPeloBoleto(t,hoje,k);if(kb){k=kb;nb++}else if(RELNEG&&k.dias>0&&!k0.isenta&&!(k.ho>0.004)){k.ho=custoCobrancaAtual(k);k.tot+=k.ho}for(const x in T)T[x]+=k[x];
       return `<tr><td>${esc(rot(t))}</td><td>${dbr(t.vencimento)}</td><td class="n">${k.dias}</td><td class="n">${brl(k.v)}</td><td class="n">${brl(k.mu)}</td><td class="n">${brl(k.ju)}</td><td class="n">${brl(k.co)}</td><td class="n">${brl(k.ho)}</td><td class="n"><b>${brl(k.tot)}</b></td></tr>`}).join('');
     corpo=ts.length?`<table><thead><tr><th>Parcela</th><th>Vencimento</th><th class="n">Dias de atraso</th><th class="n">Valor da parcela</th><th class="n">Multa</th><th class="n">Juros</th><th class="n">Correção</th><th class="n">Custo cobr.</th><th class="n">Total</th></tr></thead><tbody>${rows}</tbody>
-     <tfoot><tr><td colspan="3">Total (${ts.length} parcela${ts.length==1?'':'s'})</td><td class="n">${brl(T.v)}</td><td class="n">${brl(T.mu)}</td><td class="n">${brl(T.ju)}</td><td class="n">${brl(T.co)}</td><td class="n">${brl(T.ho)}</td><td class="n">${brl(T.tot)}</td></tr></tfoot></table>`:'<p><b>Nenhuma parcela em atraso nesta data.</b></p>'}
+     <tfoot><tr><td colspan="3">Total (${ts.length} parcela${ts.length==1?'':'s'})</td><td class="n">${brl(T.v)}</td><td class="n">${brl(T.mu)}</td><td class="n">${brl(T.ju)}</td><td class="n">${brl(T.co)}</td><td class="n">${brl(T.ho)}</td><td class="n">${brl(T.tot)}</td></tr></tfoot></table>${nb?`<div class="obs">Parcelas com boleto em aberto: valor igual ao do boleto no Asaas hoje (valor do boleto + multa e juros do Asaas pelos dias após o vencimento do boleto).</div>`:''}`:'<p><b>Nenhuma parcela em atraso nesta data.</b></p>'}
   const w=window.open('','_blank');
   w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${titulo} — Contrato ${c.numero}</title><style>
    body{font-family:Arial,sans-serif;color:#111;margin:28px;font-size:13px}h1{font-size:19px;margin:0 0 4px}.cab{display:flex;gap:14px;align-items:center;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:12px}.cab img{height:46px}

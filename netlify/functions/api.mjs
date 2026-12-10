@@ -481,7 +481,7 @@ async function carregar(n, conf) {
   const [fechamento] = await q('select * from carteira.fechamentos where contrato=$1 and conferente=$2', [n, conf]);
   const propostas = await q('select * from carteira.propostas where contrato=$1 and conferente=$2 order by id', [n, conf]).catch(() => []);
   const termosArq = await q('select termo, nome, enviado_em from carteira.termos_arq where contrato=$1 order by termo', [n]).catch(() => []);
-  const boletos = await q(`select id_asaas, titulo_id, tipo, fatura, valor, vencimento::text vencimento, status, link, origem, motivo, composicao, criado_em from carteira.boletos where contrato=$1 order by vencimento desc, criado_em desc`, [n]).catch(() => []);
+  const boletos = await q(`select id_asaas, titulo_id, tipo, fatura, valor, vencimento::text vencimento, status, link, origem, motivo, composicao, criado_em, dados->'fine' multa_cfg, dados->'interest' juros_cfg, dados->'discount' desconto_cfg from carteira.boletos where contrato=$1 order by vencimento desc, criado_em desc`, [n]).catch(() => []);
   const cessoes = await q(`select id, numero, status, datas, dados - 'textos' dados from carteira.cessoes where contrato=$1 order by numero`, [n]).catch(() => []);
   const tA = await q(`select distinct on (chave) substr(chave, 16) termo, verificacao->>'status' st from carteira.documentos where contrato=$1 and chave like 'termo_assinado_%' order by chave, enviado_em desc`, [n]).catch(() => []);
   const termosAssinados = tA.map(x => x.termo), termosVerif = Object.fromEntries(tA.map(x => [x.termo, x.st || null]));
