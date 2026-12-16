@@ -2039,7 +2039,9 @@ async function salvaEvento(tipo,eid){const old=eid?C.eventos.find(x=>x.id==eid)?
 
 /* valor de hoje do boleto em aberto no Asaas da parcela (mesma conta do Asaas: multa uma vez + juros ao dia sobre o valor do boleto) — o relatório mostra o que o cliente paga no boleto */
 function boletoAbertoDe(t){return (C.boletos||[]).filter(b=>b.titulo_id==t.id&&['PENDING','OVERDUE','AWAITING_RISK_ANALYSIS'].includes(b.status)).sort((a,b)=>String(b.criado_em||'').localeCompare(String(a.criado_em||'')))[0]||null}
-function atrasoPeloBoleto(t,hoje,k){const b=boletoAbertoDe(t);if(!b||!(+b.valor>0))return null;const V=+b.valor,ve=String(b.vencimento).slice(0,10);
+function atrasoPeloBoleto(t,hoje,k){const b=boletoAbertoDe(t);if(!b||!(+b.valor>0))return null;
+  /* parcela com mais de 60 dias tem custo de cobrança: boleto antigo sem os 10% não vale como valor da dívida */
+  if((k?.dias||0)>60&&!(b.composicao&&+b.composicao.cobranca>0)&&b.tipo!=='cobranca')return null;const V=+b.valor,ve=String(b.vencimento).slice(0,10);
   const dias=ve<hoje?Math.round((new Date(hoje+'T12:00')-new Date(ve+'T12:00'))/864e5):0,tr=x=>Math.floor(x*100+1e-6)/100;
   const fc=b.multa_cfg||{},jc=b.juros_cfg||{};const fp=b.multa_cfg?+fc.value||0:(b.composicao?0:2),jp=b.juros_cfg?+jc.value||0:1;
   const xm=dias>0?(String(fc.type).toUpperCase()==='FIXED'?fp:r2(V*fp/100)):0,xj=dias>0?tr(V*jp/100/30*dias):0;
