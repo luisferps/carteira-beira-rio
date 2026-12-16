@@ -2643,6 +2643,19 @@ export default async (req) => {
         const ult = await q(`select b.id_asaas, b.contrato, b.valor, b.vencimento::text vencimento, b.status, b.fatura, b.composicao, b.criado_em, t.rotulo from carteira.boletos b left join carteira.titulos t on t.id=b.titulo_id where b.tipo='cobranca' order by b.criado_em desc limit 100`);
         return json({ ativo: !!st?.valor?.ativo, inicio_auto: ini, candidatos: r.map(b => ({ id_asaas: b.id_asaas, contrato: b.tc, rotulo: ({ acordo: 'Acordo ', anual: 'Anual ', entrada: 'Entrada ' }[b.grupo] || '') + b.numero + '/' + b.total, vencimento: dstr(b.vencimento), valor: b.valor, automatico: b.automatico, fatura: b.fatura })), cobrancas: ult });
       }
+      if (p[1] === 'cobranca-diagnostico' && m === 'GET') {
+        await garanteBoletos();
+        const lim = somaDias(hojeBR(), -60);
+        return json(await q(`select b.id_asaas, b.tipo, b.descricao, b.motivo, b.valor, b.vencimento::text bv, t.id titulo_id, t.contrato, t.grupo, t.numero, t.vencimento::text tv,
+            (coalesce(b.descricao,'') ~* 'renegocia|acordo|inclus') d_desc,
+            exists (select 1 from carteira.pagamentos g where g.titulo_id=t.id and g.conferente='luis') d_pag,
+            exists (select 1 from carteira.acordos a where a.contrato=t.contrato and a.conferente='luis' and t.id = any(a.titulos_origem)) d_acordo,
+            exists (select 1 from carteira.propostas pr where pr.contrato=t.contrato and pr.conferente='luis' and pr.dados->'titulos_origem' @> to_jsonb(t.id)) d_prop,
+            exists (select 1 from carteira.conferencia_titulo s where s.titulo_id=t.id and s.conferente='luis' and s.situacao='cancelada') d_canc,
+            exists (select 1 from carteira.boletos b2 where b2.titulo_id=t.id and b2.tipo='cobranca' and b2.status = any($1)) d_temcob
+          from carteira.boletos b join carteira.titulos t on t.id=b.titulo_id
+          where b.tipo in ('parcela','segunda_via','acordo') and b.status = any($1) and t.vencimento < $2 order by t.contrato, t.vencimento`, [ATIVOS_B, lim]));
+      }
       if (p[1] === 'cobranca' && m === 'POST') {
         const r = await candidatosCobranca(null), out = [], t0 = Date.now();
         for (const id of body.ids || []) {
