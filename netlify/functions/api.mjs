@@ -1433,7 +1433,7 @@ export async function rodaCobranca60(limiteMs = 15000) {
   if (!st?.valor?.ativo) return { desligado: true };
   const inicio = st.valor.inicio_auto;
   const t0 = Date.now(), out = [];
-  for (const b of (await candidatosCobranca(inicio)).filter(b => b.automatico)) {
+  for (const b of (await candidatosCobranca(null)).filter(b => b.automatico)) { /* toda parcela com mais de 60 dias, sem data de corte (Luis 16/12/2026) */
     if (Date.now() - t0 > limiteMs) break;
     try { out.push(await passarParaCobranca(b, 'automatico')); } catch (e) { out.push({ id: b.id_asaas, erro: e.message }); }
   }
