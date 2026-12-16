@@ -1301,7 +1301,7 @@ async function candidatosCobranca(inicioAuto) {
                      where b.tipo in ('parcela','segunda_via','acordo') and b.status = any($1) and t.vencimento < $2
                        and (t.grupo <> 'acordo' or not exists (select 1 from carteira.acordos a where a.id=t.acordo_id and coalesce(a.tipo,'')<>'repactuacao' and cardinality(a.titulos_origem)=1
                               and (select count(*) from carteira.titulos t2 where t2.acordo_id=a.id)=1))
-                       and (t.grupo = 'acordo' or coalesce(b.descricao,'') !~* 'renegocia|acordo|inclus')
+                       and (t.grupo = 'acordo' or coalesce(b.descricao,'') !~* 'renegocia|acordo|inclus[aã]o')
                        and not (t.grupo = 'acordo' and t.numero = 1)
                        and not exists (select 1 from carteira.pagamentos g where g.titulo_id=t.id and g.conferente='luis')
                        and not exists (select 1 from carteira.acordos a where a.contrato=t.contrato and a.conferente='luis' and t.id = any(a.titulos_origem))
@@ -2647,7 +2647,7 @@ export default async (req) => {
         await garanteBoletos();
         const lim = somaDias(hojeBR(), -60);
         return json(await q(`select b.id_asaas, b.tipo, b.descricao, b.motivo, b.valor, b.vencimento::text bv, t.id titulo_id, t.contrato, t.grupo, t.numero, t.vencimento::text tv,
-            (coalesce(b.descricao,'') ~* 'renegocia|acordo|inclus') d_desc,
+            (coalesce(b.descricao,'') ~* 'renegocia|acordo|inclus[aã]o') d_desc,
             exists (select 1 from carteira.pagamentos g where g.titulo_id=t.id and g.conferente='luis') d_pag,
             exists (select 1 from carteira.acordos a where a.contrato=t.contrato and a.conferente='luis' and t.id = any(a.titulos_origem)) d_acordo,
             exists (select 1 from carteira.propostas pr where pr.contrato=t.contrato and pr.conferente='luis' and pr.dados->'titulos_origem' @> to_jsonb(t.id)) d_prop,
