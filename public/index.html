@@ -1198,7 +1198,7 @@ async function abrirContrato(n){
   app.innerHTML='<div class="card">Carregando…</div>';
   const pcl=api('clientes?contrato='+n).catch(()=>[]);
   C=await api('contrato/'+n);SEL.clear();SELMODO=false;C.clientes=await pcl;
-  try{if(await acertaAcordos())C=await api('contrato/'+n)}catch(e){console.warn('acertaAcordos',e)}
+  try{if(EU==='luis'&&!COMO&&await acertaAcordos())C=await api('contrato/'+n)}catch(e){console.warn('acertaAcordos',e)}
   desenhaContrato();if(window._ABRE_DEV){window._ABRE_DEV=false;setTimeout(async()=>{modalDevolucao();if(!C.eventos.some(e=>e.tipo==='credito'))await gravaCreditoDev(true);if(window._ABRE_CDEV){window._ABRE_CDEV=false;modalContratoDev()}},200)}
 }
 /* composição do acordo pela regra de hoje (mesma conta do relatório de atraso, na data do acordo, com as correções lançadas).
