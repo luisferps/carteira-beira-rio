@@ -7,7 +7,7 @@ export const CAT_E = { entrada: 'Parcelas de Entrada', mensal: 'Parcelas Mensais
 export const CAT_S = {
   andre: ['André Darlan · FCA', 0], luis: ['Luis Fernando · Inerente', 1], lucikelly: ['Lucikelly · salário', 1], imposto: ['Impostos da folha · Lucikelly', 1],
   devolucao: ['Devoluções de terreno', 0], saneago: ['Saneago', 1], equatorial: ['Equatorial', 1], telefone: ['Telefone', 1], outro_inerente: ['Outra despesa da Inerente', 1],
-  indenizacao: ['Indenização · Banco do Brasil', 0], conta_fca: ['Contas a pedido do André · FCA', 0], taxas: ['Custos da Conta', 0], revisar: ['Não identificados', 0],
+  indenizacao: ['Indenização · Banco do Brasil', 0], conta_fca: ['Contas a pedido do André · FCA', 0], condominio_fca: ['Condomínio dos lotes da FCA', 0], taxas: ['Custos da Conta', 0], revisar: ['Não identificados', 0],
 };
 const ROT_ACERTO = { luis: 'Repasse Luis Fernando · Inerente', lucikelly: 'Pagamento Lucikelly', imposto: 'Impostos da folha · Lucikelly', telefone: 'Telefone', equatorial: 'Equatorial', saneago: 'Saneago', outro_inerente: 'Outra despesa da Inerente' };
 const REGRAS_FIXAS = [[/andre darlan/, 'andre'], [/lucikelly/, 'lucikelly'], [/inerente gestao|luis fernando pimentel/, 'luis'], [/saneamento de goias|saneago/, 'saneago'],
@@ -59,6 +59,7 @@ export function criaAcerto({ q, asaas, json, log, dev }) {
              payment_id text, transfer_id text, primary key(mes, id))`);
     await q(`create table if not exists carteira.acerto_pag(id text primary key, dados jsonb not null, em timestamptz default now())`);
     await q(`create table if not exists carteira.acerto_cls(id text primary key, cat text not null, por text, em timestamptz default now())`);
+    await q(`alter table carteira.acerto_cls add column if not exists obs text`);
     await q(`create table if not exists carteira.acerto_regras(nome text primary key, cat text not null, em timestamptz default now())`);
     await q(`create table if not exists carteira.acerto_meses(mes text primary key, carregado_em timestamptz, fechado_em timestamptz, por text, saldo_anterior numeric,
              ajustes jsonb default '[]', texto text, saldo numeric, dados jsonb)`);
@@ -170,7 +171,7 @@ export function criaAcerto({ q, asaas, json, log, dev }) {
     if (M?.fechado_em && M.dados) return { ...M.dados, fechado: true, fechado_em: M.fechado_em, por: M.por };
     const foraSis = !!M?.fechado_em;
     const ext = await q(`select e.*, e.data::text data, p.dados pg from carteira.acerto_extrato e left join carteira.acerto_pag p on p.id=e.payment_id where e.mes=$1 order by e.data, e.id`, [mes]);
-    const cls = {}; for (const c of await q(`select c.id, c.cat from carteira.acerto_cls c join carteira.acerto_extrato e on e.id=c.id and e.mes=$1`, [mes])) cls[c.id] = c.cat;
+    const cls = {}, clsObs = {}; for (const c of await q(`select c.id, c.cat, c.obs from carteira.acerto_cls c join carteira.acerto_extrato e on e.id=c.id and e.mes=$1`, [mes])) { cls[c.id] = c.cat; if (c.obs) clsObs[c.id] = c.obs; }
     const regras = {}; for (const r of await q(`select nome, cat from carteira.acerto_regras`)) regras[r.nome] = r.cat;
     const acordos = new Set((await q(`select distinct contrato from carteira.acordos`).catch(() => [])).map(x => x.contrato));
     const DL = dev ? await dev.carrega().catch(() => []) : [];
@@ -204,8 +205,8 @@ export function criaAcerto({ q, asaas, json, log, dev }) {
         /* Camilla é sócia da FCA (esposa do André): Pix abaixo de R$ 100 é a conta de telefone; de R$ 100 para cima é repasse à FCA */
         if (cat === 'telefone' && Math.abs(Number(e.valor)) >= 100) { cat = 'andre'; como = 'Pix para a Camilla (sócia da FCA) — repasse à FCA'; }
         const auto = cat;
-        if (cls[e.id]) { cat = cls[e.id]; como = 'classificado por você'; }
-        sai.push({ id: e.id, data: e.data, descricao: e.descricao, beneficiario: ben, valor: R2(v), cat, auto, como, duvida: DUVIDA.test(n), tipo: e.tipo });
+        if (cls[e.id]) { cat = cls[e.id]; como = clsObs[e.id] || 'classificado por você'; }
+        sai.push({ id: e.id, data: e.data, descricao: e.descricao, beneficiario: ben, valor: R2(v), cat, auto, como, obs: clsObs[e.id] || null, duvida: DUVIDA.test(n), tipo: e.tipo });
       }
     }
     /* estorno: o Pix que saiu e voltou na hora (mesmo dia, ou o dia seguinte se virou a meia-noite) (ex.: transferência ao André feita errada e refeita) não conta nem como entrada nem como saída — o dinheiro só saiu uma vez */
@@ -358,11 +359,11 @@ export function criaAcerto({ q, asaas, json, log, dev }) {
         return json({ lancamentos: n, falta });
       }
       if (p[2] === 'cls' && m === 'POST') {
-        const { id, cat, lembrar } = body;
+        const { id, cat, lembrar } = body, obs = body.obs ? String(body.obs).slice(0, 300) : null;
         if (!CAT_E[cat] && !CAT_S[cat]) return json({ erro: 'Categoria inválida' }, 400);
         const [e] = await q(`select descricao, valor from carteira.acerto_extrato where mes=$1 and id=$2`, [mes, id]);
         if (!e) return json({ erro: 'Lançamento não encontrado' }, 404);
-        await q(`insert into carteira.acerto_cls(id, cat, por) values($1,$2,'luis') on conflict (id) do update set cat=excluded.cat, em=now()`, [id, cat]);
+        await q(`insert into carteira.acerto_cls(id, cat, por, obs) values($1,$2,'luis',$3) on conflict (id) do update set cat=excluded.cat, obs=coalesce(excluded.obs, carteira.acerto_cls.obs), em=now()`, [id, cat, obs]);
         if (lembrar && +e.valor < 0 && CAT_S[cat] && cat !== 'revisar') await q(`insert into carteira.acerto_regras(nome, cat) values($1,$2) on conflict (nome) do update set cat=excluded.cat, em=now()`, [nm(beneficiario(e.descricao)), cat]);
         return json({ ok: true });
       }
