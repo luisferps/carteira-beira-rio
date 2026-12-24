@@ -2861,6 +2861,7 @@ export default async (req) => {
       return json(out);
     }
     if (p[0] === 'correcao-anual' && real === 'luis') {
+      if (p[1] === 'virada' && m === 'POST') return json(await passoVirada(8000));
       if (p[1] === 'indices' && m === 'GET') return json(await q(`select ano, igpm, aplicado_por, em from carteira.indices_ano order by ano`).catch(() => []));
       if (p[1] === 'previa' && m === 'GET') return json(await previaCorrecao(url.searchParams.get('ano'), url.searchParams.get('igpm') || 0, url.searchParams.get('desde')));
       if (p[1] === 'aplicar' && m === 'POST') return json(await aplicarCorrecao(body.itens || [], real, body.ano));
