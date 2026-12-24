@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import { criaAcerto } from './acerto-lib.mjs';
 import { reclassificaCobranca } from './cobranca-origens.mjs';
-import { aniversarioAcordo, valorReajustadoAcordo } from './reajuste-acordo.mjs';
+import { aniversarioAcordo, valorReajustadoAcordo, primeiroAnoReajuste } from './reajuste-acordo.mjs';
 import { primeiraMensalNoPrazo, validaCompraVenda } from '../../public/ferramentas/compra-dados.mjs';
 import { custoRateadoNaBaixa, rateioConferido, rateiosConferidos } from './rateio-acordos-lib.mjs';
 import { criaDevolucoes } from './devolucoes-lib.mjs';
@@ -1512,7 +1512,8 @@ function diasUteisEntre(d1, d2) {
   return n;
 }
 async function previaCorrecao(ano, igpm, desde) {
-  ano = +ano; igpm = +igpm; desde = +desde || 2025;
+  /* Luis 23/12/2026: a correção parte do valor de hoje; correção esquecida em ano anterior não é cobrada (não olha o passado) */
+  ano = +ano; igpm = +igpm; desde = ano;
   if (!Number.isInteger(ano) || ano < 2000 || ano > 2099 || !Number.isFinite(igpm)) return [];
   const cs = await q(`select c.numero, c.quadra, c.lote, c.data_assinatura::text assin,
       coalesce((select nullif(string_agg(x->>'nome', ' e ' order by o), '') from jsonb_array_elements(case when jsonb_typeof(c.compradores)='array' then c.compradores else '[]'::jsonb end) with ordinality as j(x,o)), c.nome_planilha) titular
@@ -1574,7 +1575,7 @@ async function previaCorrecao(ano, igpm, desde) {
       }
       esperado = R2(esperado);
       /* a anual acompanha a correção da mensal (mesmo percentual, mesmo atraso): o acerto de anos anteriores é conferido na mensal */
-      const acerto = grupo === 'mensal' && !especial && Math.abs(esperado - atual) > Math.max(0.05, atual * 0.003) ? R2(esperado - atual) : 0;
+      const acerto = desde < ano && grupo === 'mensal' && !especial && Math.abs(esperado - atual) > Math.max(0.05, atual * 0.003) ? R2(esperado - atual) : 0;
       const base = acerto ? esperado : atual;
       const juros = motivos.length ? 2 : 0, pct = Math.max(0, igpm) + juros;
       out.push({ contrato: c.numero, quadra: c.quadra, lote: c.lote, titular: c.titular, assinatura: c.assin, grupo, a_partir: alvo.numero, total: alvo.total,
@@ -1592,8 +1593,8 @@ async function previaCorrecao(ano, igpm, desde) {
         motivosAcordo.push(`Parcela ${t.numero} de acordo paga com atraso`);
     }
     for (const t of RA.filter(t => t.contrato === c.numero)) {
-      const data = aniversarioAcordo(t.inicio_acordo, ano);
-      if (vistos.has(t.acordo_id) || ano <= +t.inicio_acordo.slice(0, 4) || t.vencimento < data) continue;
+      const data = `${ano}-01-01`;
+      if (vistos.has(t.acordo_id) || ano < primeiroAnoReajuste(t.inicio_acordo) || t.vencimento < data) continue;
       vistos.add(t.acordo_id);
       const { [ano]: lancado, ...anteriores } = t.reajustes_anuais;
       const base = valorReajustadoAcordo(t.valor_face, data, t.inicio_acordo, { ...anteriores, [ano]: 0 });
@@ -1617,8 +1618,9 @@ async function aplicarCorrecao(itens, conf, ano) {
       }
       const [r] = await q(`update carteira.acordos a set reajustes_anuais=a.reajustes_anuais || jsonb_build_object($3::text,$4::numeric)
         where a.id=$1 and a.contrato=$2 and a.conferente='luis' and a.reajustes_anuais is not null
-          and not (a.reajustes_anuais ? $3::text) and extract(year from a.data_acordo)<$3::text::int
-          and not exists (select 1 from generate_series(extract(year from a.data_acordo)::int+1,$3::text::int-1) y
+          and not (a.reajustes_anuais ? $3::text)
+          and $3::text::int >= extract(year from a.data_acordo)::int + case when to_char(a.data_acordo,'MM-DD')='01-01' then 1 else 2 end
+          and not exists (select 1 from generate_series(extract(year from a.data_acordo)::int + case when to_char(a.data_acordo,'MM-DD')='01-01' then 1 else 2 end,$3::text::int-1) y
                           where not (a.reajustes_anuais ? y::text)) returning id`, [it.acordo_id,it.contrato,y,pct]);
       out.push({ ...it, ...(r ? {id:r.id} : {erro:'Correção já lançada ou há ano anterior pendente'}) });
       continue;
