@@ -1225,6 +1225,12 @@ async function emitirBoletoSemTrava(tituloId, conf, clienteConfirmado) {
   if (!t) return { titulo_id: tituloId, erro: 'Parcela não está em aberto (paga, em acordo, cancelada ou contrato sem conferência fechada)' };
   if (t.ano_reajuste_pendente) return { titulo_id: tituloId, erro: `Aplique a correção anual de ${t.ano_reajuste_pendente} deste acordo antes de emitir o boleto.` };
   if (t.boleto) return { titulo_id: tituloId, erro: 'Essa parcela já tem boleto ativo', id_asaas: t.boleto };
+  /* trava da virada do ano: boleto de mensal/anual do ano novo só sai depois de a correção anual daquele ano ter sido aplicada */
+  if ((t.grupo === 'mensal' || t.grupo === 'anual') && +String(t.vencimento).slice(0, 4) >= 2027) {
+    const y = +String(t.vencimento).slice(0, 4);
+    const [k] = await q(`select 1 from carteira.correcoes where conferente='luis' and obs like $1 limit 1`, [`Correção anual ${y}:%`]);
+    if (!k) return { titulo_id: tituloId, erro: `A correção anual de ${y} ainda não foi aplicada. Aplique em Correção anual e depois gere o boleto, para ele já sair com o valor novo.` };
+  }
   let venc = t.vencimento;
   if (venc < hojeBR()) { if (t.grupo === 'acordo') venc = hojeBR(); else return { titulo_id: tituloId, erro: 'O vencimento dessa parcela já passou — está em atraso' }; }
   const cliente = clienteConfirmado || await clienteDoContrato(t.contrato, { tituloId: t.id });
