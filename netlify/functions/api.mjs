@@ -969,6 +969,17 @@ const ATIVOS_B = ['PENDING', 'OVERDUE', 'AWAITING_RISK_ANALYSIS'];
 const FCA_RODAPE = 'á Serviço de: FCA CONSTRUTORA E INCORPORADORA LTDA (46.228.347/0001-97)';
 const AVISO_30 = 'Após 30 dias de vencido esse boleto só poderá ser pago através do departamento de cobrança, com acréscimo de honorários, conforme contrato.';
 const FATOR_ANO_S = { 2024: 1.02, 2025: 1.0854, 2026: 1.02 };
+/* correção da dívida em atraso a partir de 2027: gravada quando o Luis aplica a correção anual do ano
+   (IGP-M do ano fechado + 2%, porque quem tem parcela em atraso sempre leva os 2%) */
+let FATOR_DIV = {}, fatorDivEm = 0;
+export async function carregaIndices(forcar) {
+  if (!forcar && Date.now() - fatorDivEm < 60e3) return FATOR_DIV;
+  await q(`create table if not exists carteira.indices_ano(ano int primary key, igpm numeric not null, aplicado_por text, em timestamptz default now())`);
+  const r = await q(`select ano, igpm from carteira.indices_ano`);
+  FATOR_DIV = Object.fromEntries(r.map(x => [+x.ano, Math.round((1 + Math.max(0, +x.igpm) / 100 + 0.02) * 1e6) / 1e6]));
+  fatorDivEm = Date.now();
+  return FATOR_DIV;
+}
 async function asaasReq(method, path, body) {
   const key = (process.env.ASAAS_API_KEY || '').trim();
   const r = await fetch('https://api.asaas.com/v3' + path, { method, headers: { access_token: key, 'User-Agent': 'carteira-beira-rio', accept: 'application/json', 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -1293,7 +1304,7 @@ function compoAtraso(v, venc, ate, corr = true, fa = null, isento = false) {
   if (isento) return { principal: R2(v), correcao: 0, multa: 0, juros: 0, dias, isento: true };
   const mu = dias ? v * .02 : 0; let pr = v, ju = 0, co = 0, cur = venc;
   const cresce = d2 => { const d = Math.max(0, Math.round((new Date(d2) - new Date(cur)) / 864e5)); ju += pr * (Math.pow(1.01, d / 30) - 1); cur = d2; };
-  if (dias && corr) for (let y = +venc.slice(0, 4) + 1; y <= +ate.slice(0, 4); y++) { const dj = `${y}-01-01`; if (dj > ate) break; const f = (fa && fa[y]) || FATOR_ANO_S[y] || 1; cresce(dj); co += (v + co + mu + ju) * (f - 1); pr *= f; }
+  if (dias && corr) for (let y = +venc.slice(0, 4) + 1; y <= +ate.slice(0, 4); y++) { const dj = `${y}-01-01`; if (dj > ate) break; const f = (fa && fa[y]) || FATOR_ANO_S[y] || FATOR_DIV[y] || 1; cresce(dj); co += (v + co + mu + ju) * (f - 1); pr *= f; }
   if (dias) cresce(ate);
   return { principal: R2(v), correcao: R2(co), multa: R2(mu), juros: R2(ju), dias };
 }
@@ -1432,6 +1443,36 @@ async function cobrancaVoltaParaParcela(conf) {
   }
   if (out.length) await log(conf, 'cobranca_volta_para_parcela', { itens: out });
   return out;
+}
+/* virada do ano: boleto em aberto de parcela que venceu no ano anterior foi feito sem a correção de janeiro.
+   Depois que a correção do ano é aplicada (e a partir de 1º de janeiro), o boleto é refeito com o valor corrigido
+   (mesma conta da 2ª via: correção + multa + juros, e os 10% se passou de 60 dias) e o antigo é excluído no Asaas. */
+export async function passoVirada(limiteMs = 8000) {
+  await garanteBoletos(); await carregaIndices(true);
+  const hoje = hojeBR(), Y = +hoje.slice(0, 4);
+  if (!FATOR_DIV[Y]) return { aguardando: `correção anual de ${Y} ainda não aplicada` };
+  const r = await q(`select b.id_asaas, b.tipo, b.composicao, t.id titulo_id, t.contrato from carteira.boletos b join carteira.titulos t on t.id=b.titulo_id
+      where t.grupo in ('mensal','anual') and b.tipo in ('parcela','segunda_via','cobranca') and b.status = any($1)
+        and t.vencimento < make_date($2,1,1) and coalesce((b.dados->>'dateCreated')::date, b.criado_em::date) < make_date($2,1,1)
+        and not exists (select 1 from carteira.pagamentos g where g.titulo_id=t.id and g.conferente='luis')
+        and not exists (select 1 from carteira.acordos a where a.contrato=t.contrato and a.conferente='luis' and t.id = any(a.titulos_origem))
+        and not exists (select 1 from carteira.propostas pr where pr.contrato=t.contrato and pr.conferente='luis' and pr.dados->'titulos_origem' @> to_jsonb(t.id))
+        and not exists (select 1 from carteira.conferencia_titulo s where s.titulo_id=t.id and s.conferente='luis' and s.situacao='cancelada')
+      order by t.vencimento`, [ATIVOS_B, Y]);
+  const t0 = Date.now(), out = [];
+  for (const b of r) {
+    if (Date.now() - t0 > limiteMs) break;
+    /* boleto que já tinha saído sem os 10% de propósito (renegociação) continua sem */
+    const semCobranca = !!(b.composicao && !(+b.composicao.cobranca > 0) && +b.composicao.dias > 60);
+    try {
+      const g0 = await asaas('/payments/' + b.id_asaas).catch(() => null);
+      if (g0 && (g0.deleted || !ATIVOS_B.includes(g0.status))) { await gravaBoleto(g0, {}); continue; }
+      const x = await segundaVia(b.titulo_id, hoje, 'automatico', { motivo: `Correção anual ${Y}: boleto refeito com o valor corrigido`, semCobranca });
+      out.push(x.ok ? { contrato: b.contrato, antigo: b.id_asaas, novo: x.novo, valor: x.valor } : { contrato: b.contrato, antigo: b.id_asaas, erro: x.erro });
+    } catch (e) { out.push({ contrato: b.contrato, antigo: b.id_asaas, erro: e.message }); }
+  }
+  if (out.length) await log('automatico', 'virada_boletos', { ano: Y, itens: out });
+  return { ano: Y, pendentes: r.length, refeitos: out.filter(x => x.novo).length, erros: out.filter(x => x.erro) };
 }
 export async function rodaCobranca60(limiteMs = 15000) {
   await garanteAuto(); await garanteBoletos();
@@ -1651,7 +1692,16 @@ async function aplicarCorrecao(itens, conf, ano) {
     }
     out.push({ ...it, id: r.id, diluicao_corrigida: dil });
   }
+  const ig = itens.find(x => x.grupo !== 'acordo' && Number.isFinite(+x.igpm_pct)) || itens[0];
+  if (ig && Number.isInteger(+ano)) {
+    await carregaIndices(true);
+    await q(`insert into carteira.indices_ano(ano, igpm, aplicado_por) values ($1,$2,$3) on conflict (ano) do update set igpm=excluded.igpm, aplicado_por=excluded.aplicado_por, em=now()`, [+ano, +ig.igpm_pct || 0, conf]);
+    await carregaIndices(true);
+  }
   await log(conf, 'correcao_anual', { ano, qtd: out.filter(x => x.id).length });
+  let virada = null;
+  if (hojeBR() >= `${ano}-01-01`) { try { virada = await passoVirada(8000); } catch (e) { virada = { erro: e.message }; } }
+  if (virada) out.push({ virada });
   return out;
 }
 
@@ -2425,7 +2475,7 @@ async function confereRateio(acordoId, gravar, ator) {
 }
 
 export default async (req) => {
-  await garanteEsquema(); await garanteAuditoria();
+  await garanteEsquema(); await garanteAuditoria(); await carregaIndices().catch(() => null);
   const url = new URL(req.url);
   const p = url.pathname.replace(/^\/(\.netlify\/functions\/api|api)/, '').split('/').filter(Boolean);
   if (p[0] === 'asaas-webhook' && req.method === 'POST') return webhookAsaas(req);
@@ -2811,6 +2861,7 @@ export default async (req) => {
       return json(out);
     }
     if (p[0] === 'correcao-anual' && real === 'luis') {
+      if (p[1] === 'indices' && m === 'GET') return json(await q(`select ano, igpm, aplicado_por, em from carteira.indices_ano order by ano`).catch(() => []));
       if (p[1] === 'previa' && m === 'GET') return json(await previaCorrecao(url.searchParams.get('ano'), url.searchParams.get('igpm') || 0, url.searchParams.get('desde')));
       if (p[1] === 'aplicar' && m === 'POST') return json(await aplicarCorrecao(body.itens || [], real, body.ano));
     }
@@ -3125,6 +3176,7 @@ export default async (req) => {
       const d = await carregar(p[1], conf);
       if (!d) return json({ erro: 'Contrato não encontrado' }, 404);
       for (const t of d.titulos) delete t.custo_acordo_rateado;
+      d.fatores_divida = FATOR_DIV;
       return json(d);
     }
 
