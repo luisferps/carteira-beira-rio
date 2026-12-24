@@ -1110,7 +1110,7 @@ const SQL_ABERTAS = `
                     where e.contrato=t.contrato and e.conferente='luis' and e.tipo='encerramento' and t.grupo<>'acordo' and t.vencimento >= t0.vencimento)`;
 /* valor da parcela igual ao da tela do contrato: anual herda as correções de janeiro da mensal (quando não tem correção própria),
    anos em que o Asaas não emitiu nada entram pela tabela, e a diluição da dívida soma em cima */
-async function ajustaValores(rows) {
+async function ajustaValores(rows, opts = {}) {
   const ns = [...new Set(rows.map(r => r.contrato))];
   if (!ns.length) return rows;
   const [T, K, P, E, Cs, Bo] = await Promise.all([
@@ -1166,7 +1166,7 @@ async function ajustaValores(rows) {
       const tk = k && X.ts.find(x => x.grupo === 'mensal' && +x.numero === +k.a_partir), desde = k ? (tk?.vencimento || k.data || '') : '';
       if (X.sem.includes(+r.vencimento.slice(0, 4))) for (const y of X.sem) { const dj = `${y}-01-01`; if (dj > desde && dj <= r.vencimento) v *= FATOR_ANO_S[y]; }
     } else continue;
-    r.valor = R2(Math.round(v * 100) / 100 + (X.dil[r.id] || X.dil[String(r.id)] || 0));
+    r.valor = R2(Math.round(v * 100) / 100 + (opts.semDiluicao ? 0 : (X.dil[r.id] || X.dil[String(r.id)] || 0)));
   }
   return rows;
 }
@@ -1532,6 +1532,13 @@ async function previaCorrecao(ano, igpm, desde) {
   const pag = {}; for (const p of P) (pag[p.titulo_id] = pag[p.titulo_id] || []).push(p);
   const emAc = new Set(A.flatMap(a => (a.titulos_origem || []).map(String)));
   const out = [], hoje = hojeBR();
+  /* valor atual = o mesmo que o boleto sairia hoje (anual herda a correção de janeiro da mensal; anos sem boleto entram pela tabela) */
+  const alvos = [];
+  for (const c of cs) for (const grupo of ['mensal', 'anual']) {
+    const al = T.filter(t => t.contrato === c.numero && t.grupo === grupo).sort((a, b) => a.numero - b.numero).find(t => t.vencimento >= `${ano}-01-01`);
+    if (al) alvos.push({ ...al });
+  }
+  const VAL = {}; for (const r of await ajustaValores(alvos, { semDiluicao: true })) if (r.valor != null) VAL[r.id] = +r.valor;
   for (const c of cs) {
     const ts = T.filter(t => t.contrato === c.numero);
     const motivosAno = y => {
@@ -1556,7 +1563,7 @@ async function previaCorrecao(ano, igpm, desde) {
       const ks = K.filter(k => k.contrato === c.numero && k.grupo === grupo);
       const ja = ks.find(k => +k.a_partir >= alvo.numero || String(k.data || '').slice(0, 4) === String(ano));
       const vig = ks.filter(k => +k.a_partir <= alvo.numero).sort((a, b) => b.a_partir - a.a_partir)[0];
-      const atual = vig ? +vig.novo_valor : +alvo.valor_face;
+      const atual = VAL[alvo.id] != null ? VAL[alvo.id] : vig ? +vig.novo_valor : +alvo.valor_face;
       const especial = ks.some(k => /dilui/i.test(k.obs || '')) || DIL.has(c.numero);
       const antes = ks.filter(k => String(k.data || '') < `${desde}-01-01` || (g.find(t => t.numero == k.a_partir)?.vencimento || '9') < `${desde}-01-01`).sort((x, y) => y.a_partir - x.a_partir)[0];
       let esperado = antes ? +antes.novo_valor : +alvo.valor_face; const hist = [];
@@ -1566,7 +1573,8 @@ async function previaCorrecao(ano, igpm, desde) {
         esperado *= 1 + f / 100; hist.push(`${y}: ${f.toString().replace('.', ',')}%`);
       }
       esperado = R2(esperado);
-      const acerto = !especial && Math.abs(esperado - atual) > Math.max(0.05, atual * 0.003) ? R2(esperado - atual) : 0;
+      /* a anual acompanha a correção da mensal (mesmo percentual, mesmo atraso): o acerto de anos anteriores é conferido na mensal */
+      const acerto = grupo === 'mensal' && !especial && Math.abs(esperado - atual) > Math.max(0.05, atual * 0.003) ? R2(esperado - atual) : 0;
       const base = acerto ? esperado : atual;
       const juros = motivos.length ? 2 : 0, pct = Math.max(0, igpm) + juros;
       out.push({ contrato: c.numero, quadra: c.quadra, lote: c.lote, titular: c.titular, assinatura: c.assin, grupo, a_partir: alvo.numero, total: alvo.total,
