@@ -670,7 +670,7 @@ let CA=[];
 function telaCorrecao(){const d=new Date(),ano=d.getMonth()>=9?d.getFullYear()+1:d.getFullYear();
   app.innerHTML=`<div class="bt" style="margin-bottom:10px"><button onclick="location.hash=''">← Início</button></div>
   <div class="card"><h3 style="margin-top:0">Correção anual</h3>
-  <div class="info">Aplica na virada do ano, com o IGP-M acumulado do ano que fechou, para os boletos de janeiro em diante já saírem com o valor novo. A conta parte do valor que a parcela tem hoje (correção esquecida em ano anterior não é cobrada). Quem teve atraso no ano anterior (parcela paga atrasada, não paga ou renegociada) leva mais 2%. Contrato com menos de 1 ano não corrige. Acordo também corrige na virada do ano, só depois de completar 12 meses (ex.: acordo de novembro/2026 corrige em janeiro/2028). Parcelas atrasadas não mudam de valor: a correção entra na dívida em atraso. A anual acompanha a correção da mensal. Diluição somada nas parcelas é corrigida junto.</div>
+  <div class="info">Aplica na virada do ano, com o IGP-M acumulado do ano que fechou, para os boletos de janeiro em diante já saírem com o valor novo. A conta parte do valor que a parcela tem hoje (correção esquecida em ano anterior não é cobrada). Quem teve atraso no ano anterior em qualquer parcela, mensal ou anual (paga com multa/juros ou com crédito mais de 3 dias corridos depois do vencimento, não paga ou renegociada), leva mais 2% no contrato todo. Contrato com menos de 1 ano não corrige. Acordo também corrige na virada do ano, só depois de completar 12 meses (ex.: acordo de novembro/2026 corrige em janeiro/2028). Parcelas atrasadas não mudam de valor: a correção entra na dívida em atraso. A anual acompanha a correção da mensal. Diluição somada nas parcelas é corrigida junto.</div>
   <div class="bt" style="align-items:flex-end;margin-top:8px"><div><label>Ano da correção</label><input id="ca_ano" type="number" value="${ano}" style="width:120px"></div>
   <div><label>IGP-M acumulado (%)</label><input id="ca_ig" placeholder="ex.: 4,15" style="width:140px"></div><button class="pri" onclick="previaCA()">Ver prévia</button></div><div id="ca_res"></div></div>`}
 async function previaCA(){const ig=String($('#ca_ig').value||'').replace(',','.').replace('%','');if(ig===''||isNaN(+ig))return alert('Informe o IGP-M acumulado.');
@@ -1109,7 +1109,8 @@ function pascoa(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=
 const FERIADOS={};function feriados(y){if(FERIADOS[y])return FERIADOS[y];const f=new Set(['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'].map(x=>y+'-'+x));const p=pascoa(y);for(const d of [-48,-47,-2,60]){const x=new Date(p);x.setUTCDate(x.getUTCDate()+d);f.add(x.toISOString().slice(0,10))}return FERIADOS[y]=f}
 /* vencimento em fim de semana ou feriado nacional passa para o próximo dia útil */
 function proxUtil(iso){if(!iso)return iso;const d=new Date(String(iso).slice(0,10)+'T12:00:00Z');for(;;){const s=d.toISOString().slice(0,10),w=d.getUTCDay();if(w!==0&&w!==6&&!feriados(d.getUTCFullYear()).has(s))return s;d.setUTCDate(d.getUTCDate()+1)}}
-function diasUteisDepois(venc,pago){const v=proxUtil(venc);return Math.max(0,Math.round((new Date(String(pago).slice(0,10))-new Date(v))/864e5))}
+/* atraso = crédito mais de 3 dias corridos depois do vencimento (cobre sexta à noite, sábado e domingo compensados na segunda) */
+function diasUteisDepois(venc,pago){return Math.max(0,Math.round((new Date(String(pago).slice(0,10))-new Date(String(venc).slice(0,10)))/864e5))}
 function estado(t){
   if(tituloSegVia(t))return 'cancelada';
   const hoje=C.hoje, pags=C.pagamentos.filter(p=>p.titulo_id==t.id), sit=C.situacoes.find(s=>s.titulo_id==t.id);

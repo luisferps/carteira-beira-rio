@@ -1506,10 +1506,10 @@ export async function passoBoletos(limiteMs = 8000) {
 
 /* ---------- correção anual (aplicada em dezembro para valer a partir de janeiro) ---------- */
 const IGPM_HIST = { 2024: 0, 2025: 6.54, 2026: 0 };
-function diasUteisEntre(d1, d2) {
-  let n = 0; const a = new Date(d1 + 'T12:00:00Z'), b = new Date(d2 + 'T12:00:00Z');
-  for (let d = new Date(a); d < b; d.setUTCDate(d.getUTCDate() + 1)) { const w = new Date(d.getTime() + 864e5).getUTCDay(); if (w !== 0 && w !== 6) n++; }
-  return n;
+/* atraso = dinheiro entrou mais de 3 dias CORRIDOS depois do vencimento (Luis 24/12/2026): cobre o pagamento
+   de sexta à noite, sábado ou domingo que só compensa na segunda */
+function diasCorridosEntre(d1, d2) {
+  return Math.round((new Date(String(d2).slice(0, 10) + 'T12:00:00Z') - new Date(String(d1).slice(0, 10) + 'T12:00:00Z')) / 864e5);
 }
 async function previaCorrecao(ano, igpm, desde) {
   /* Luis 23/12/2026: a correção parte do valor de hoje; correção esquecida em ano anterior não é cobrada (não olha o passado) */
@@ -1548,7 +1548,7 @@ async function previaCorrecao(ano, igpm, desde) {
         const ps = pag[t.id] || [], r = `${t.grupo === 'anual' ? 'A' : 'M'}${t.numero}`;
         if (emAc.has(String(t.id))) { m.push(r + ' renegociada'); continue; }
         if (!ps.length) { m.push(r + ' não paga'); continue; }
-        if (ps.some(p => (+p.multa_paga || 0) + (+p.juros_pago || 0) + (+p.honorarios_pago || 0) > 0.009 || (p.conf && diasUteisEntre(p.vb || t.vencimento, p.conf) > 3))) m.push(r + ' paga com atraso');
+        if (ps.some(p => (+p.multa_paga || 0) + (+p.juros_pago || 0) + (+p.honorarios_pago || 0) > 0.009 || (p.conf && diasCorridosEntre(p.vb || t.vencimento, p.conf) > 3))) m.push(r + ' paga com atraso');
       }
       return m;
     };
@@ -1589,7 +1589,7 @@ async function previaCorrecao(ano, igpm, desde) {
       const ps=pag[t.id]||[];
       if (emAc.has(String(t.id))) motivosAcordo.push(`Parcela ${t.numero} de acordo renegociada`);
       else if (!ps.length) motivosAcordo.push(`Parcela ${t.numero} de acordo não paga`);
-      else if (ps.some(p=>p.conf&&diasUteisEntre(p.vb||t.vencimento,p.conf)>3))
+      else if (ps.some(p=>p.conf&&diasCorridosEntre(p.vb||t.vencimento,p.conf)>3))
         motivosAcordo.push(`Parcela ${t.numero} de acordo paga com atraso`);
     }
     for (const t of RA.filter(t => t.contrato === c.numero)) {
