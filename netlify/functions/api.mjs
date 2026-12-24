@@ -1444,6 +1444,30 @@ async function cobrancaVoltaParaParcela(conf) {
   if (out.length) await log(conf, 'cobranca_volta_para_parcela', { itens: out });
   return out;
 }
+/* desfazer proposta: cancela no Asaas o boleto da 1ª parcela (se não foi pago) e apaga a proposta; as parcelas voltam a ficar como antes */
+async function apagaProposta(id, conf, motivo) {
+  const [pr] = await q('select * from carteira.propostas where id=$1 and conferente=$2', [id, conf]);
+  if (!pr) return { erro: 'Proposta não encontrada', status: 404 };
+  await garanteBoletos();
+  const bs = await q(`select id_asaas from carteira.boletos where dados->>'externalReference'=$1 and status <> 'DELETED'`, ['cbr-proposta-' + pr.id]);
+  if (pr.dados?.boleto?.id_asaas && !bs.some(b => b.id_asaas === pr.dados.boleto.id_asaas)) bs.push({ id_asaas: pr.dados.boleto.id_asaas });
+  const cancelados = [];
+  for (const b of bs) {
+    const g = await asaas('/payments/' + b.id_asaas).catch(() => null);
+    if (g && !g.deleted && PAGO_A.includes(g.status)) return { erro: 'O boleto desta proposta já foi pago — ela vai virar acordo, não dá para desfazer.', pago: true };
+  }
+  for (const b of bs) {
+    const g = await asaas('/payments/' + b.id_asaas).catch(() => null);
+    if (g && !g.deleted) { await excluirBoleto(b.id_asaas, conf, 'Proposta ' + (pr.dados?.termo || pr.id) + ' desfeita'); cancelados.push(g.invoiceNumber || b.id_asaas); }
+  }
+  await q('delete from carteira.propostas where id=$1 and conferente=$2', [id, conf]);
+  /* o termo editado e salvo desta proposta vai junto: senão a próxima proposta, que reaproveita o número, abre o texto antigo */
+  if (pr.dados?.termo && !(await q('select 1 from carteira.acordos where termo=$1 and contrato=$2', [pr.dados.termo, pr.contrato]).catch(() => [])).length)
+    await q('delete from carteira.termos_arq where termo=$1 and contrato=$2', [pr.dados.termo, pr.contrato]).catch(() => {});
+  await log(conf, 'proposta_apagada', { id, termo: pr.dados?.termo, boletos_cancelados: cancelados, motivo });
+  if (pr.dados?.termo) await anotaCobranca(pr.contrato, 'acordo', `Proposta ${pr.dados.termo} desfeita${motivo ? ' (' + motivo + ')' : ''}${cancelados.length ? ' — boleto cancelado no Asaas' : ''}.`, null).catch(() => {});
+  return { ok: true, boletos_cancelados: cancelados, contrato: pr.contrato, termo: pr.dados?.termo };
+}
 /* virada do ano: boleto em aberto de parcela que venceu no ano anterior foi feito sem a correção de janeiro.
    Depois que a correção do ano é aplicada (e a partir de 1º de janeiro), o boleto é refeito com o valor corrigido
    (mesma conta da 2ª via: correção + multa + juros, e os 10% se passou de 60 dias) e o antigo é excluído no Asaas. */
@@ -1451,6 +1475,14 @@ export async function passoVirada(limiteMs = 8000) {
   await garanteBoletos(); await carregaIndices(true);
   const hoje = hojeBR(), Y = +hoje.slice(0, 4);
   if (!FATOR_DIV[Y]) return { aguardando: `correção anual de ${Y} ainda não aplicada` };
+  /* proposta (acordo ainda não efetivado) feita no ano anterior não passa da virada: é desfeita e, se o cliente quiser, faz outro acordo.
+     Proposta com boleto já pago não é desfeita (vira acordo sozinha) e fica avisada. */
+  const propostas = { desfeitas: [], pagas: [] };
+  for (const pr of await q(`select id, contrato, dados->>'termo' termo from carteira.propostas where conferente='luis' and coalesce(dados->>'data_acordo','') < $1`, [`${Y}-01-01`])) {
+    const x = await apagaProposta(pr.id, 'luis', `virada de ${Y}: proposta não efetivada até 31/12`).catch(e => ({ erro: e.message }));
+    if (x.ok) propostas.desfeitas.push(pr.contrato + ' ' + (pr.termo || '')); else propostas.pagas.push(pr.contrato + ' ' + (pr.termo || '') + ': ' + x.erro);
+  }
+  if (propostas.desfeitas.length || propostas.pagas.length) await log('automatico', 'virada_propostas', { ano: Y, ...propostas });
   const r = await q(`select b.id_asaas, b.tipo, b.composicao, t.id titulo_id, t.contrato from carteira.boletos b join carteira.titulos t on t.id=b.titulo_id
       where t.grupo in ('mensal','anual') and b.tipo in ('parcela','segunda_via','cobranca') and b.status = any($1)
         and t.vencimento < make_date($2,1,1) and coalesce((b.dados->>'dateCreated')::date, b.criado_em::date) < make_date($2,1,1)
@@ -1472,7 +1504,7 @@ export async function passoVirada(limiteMs = 8000) {
     } catch (e) { out.push({ contrato: b.contrato, antigo: b.id_asaas, erro: e.message }); }
   }
   if (out.length) await log('automatico', 'virada_boletos', { ano: Y, itens: out });
-  return { ano: Y, pendentes: r.length, refeitos: out.filter(x => x.novo).length, erros: out.filter(x => x.erro) };
+  return { ano: Y, pendentes: r.length, refeitos: out.filter(x => x.novo).length, erros: out.filter(x => x.erro), propostas };
 }
 export async function rodaCobranca60(limiteMs = 15000) {
   await garanteAuto(); await garanteBoletos();
@@ -3419,25 +3451,8 @@ export default async (req) => {
       return json({ ok: true, avisos: aviso });
     }
     if (p[0] === 'proposta' && p[1] && m === 'DELETE') {
-      /* desfazer: cancela no Asaas o boleto da 1ª parcela (se não foi pago) e apaga a proposta; as parcelas voltam a ficar como antes */
-      const [pr] = await q('select * from carteira.propostas where id=$1 and conferente=$2', [p[1], conf]);
-      if (!pr) return json({ erro: 'Proposta não encontrada' }, 404);
-      await garanteBoletos();
-      const bs = await q(`select id_asaas from carteira.boletos where dados->>'externalReference'=$1 and status <> 'DELETED'`, ['cbr-proposta-' + pr.id]);
-      if (pr.dados?.boleto?.id_asaas && !bs.some(b => b.id_asaas === pr.dados.boleto.id_asaas)) bs.push({ id_asaas: pr.dados.boleto.id_asaas });
-      const cancelados = [];
-      for (const b of bs) {
-        const g = await asaas('/payments/' + b.id_asaas).catch(() => null);
-        if (g && !g.deleted && PAGO_A.includes(g.status)) return json({ erro: 'O boleto desta proposta já foi pago — ela vai virar acordo, não dá para desfazer.' }, 400);
-        if (g && !g.deleted) { await excluirBoleto(b.id_asaas, conf, 'Proposta ' + (pr.dados?.termo || pr.id) + ' desfeita'); cancelados.push(g.invoiceNumber || b.id_asaas); }
-      }
-      await q('delete from carteira.propostas where id=$1 and conferente=$2', [p[1], conf]);
-      /* o termo editado e salvo desta proposta vai junto: senão a próxima proposta, que reaproveita o número, abre o texto antigo */
-      if (pr.dados?.termo && !(await q('select 1 from carteira.acordos where termo=$1 and contrato=$2', [pr.dados.termo, pr.contrato]).catch(() => [])).length)
-        await q('delete from carteira.termos_arq where termo=$1 and contrato=$2', [pr.dados.termo, pr.contrato]).catch(() => {});
-      await log(conf, 'proposta_apagada', { id: p[1], termo: pr.dados?.termo, boletos_cancelados: cancelados });
-      if (pr.dados?.termo) await anotaCobranca(pr.contrato, 'acordo', `Proposta ${pr.dados.termo} desfeita${cancelados.length ? ' (boleto cancelado no Asaas)' : ''}.`, null).catch(() => {});
-      return json({ ok: true, boletos_cancelados: cancelados });
+      const r = await apagaProposta(p[1], conf);
+      return r.erro ? json({ erro: r.erro }, r.status || 400) : json(r);
     }
 
     if (p[0] === 'acordo' && p[1] === 'previa-cobranca' && m === 'POST') {
