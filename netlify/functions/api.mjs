@@ -1468,6 +1468,35 @@ async function apagaProposta(id, conf, motivo) {
   if (pr.dados?.termo) await anotaCobranca(pr.contrato, 'acordo', `Proposta ${pr.dados.termo} desfeita${motivo ? ' (' + motivo + ')' : ''}${cancelados.length ? ' — boleto cancelado no Asaas' : ''}.`, null).catch(() => {});
   return { ok: true, boletos_cancelados: cancelados, contrato: pr.contrato, termo: pr.dados?.termo };
 }
+/* retrato da carteira a receber (valor das parcelas em aberto até o fim dos contratos, sem multa/juros), para o antes e depois da correção */
+async function totalCarteira(rows) {
+  rows = rows || await abertas(` and $1::text is not null`, ['x', ATIVOS_B]);
+  const hoje = hojeBR(), o = { total: 0, a_vencer: 0, vencidas: 0, mensal: 0, anual: 0, acordo: 0, parcelas: 0, contratos: 0, em: new Date().toISOString() };
+  const cs = new Set();
+  for (const r of rows) {
+    const v = +r.valor || 0; if (!(v > 0)) continue;
+    o.total += v; o[r.vencimento < hoje ? 'vencidas' : 'a_vencer'] += v; o[r.grupo] = (o[r.grupo] || 0) + v; o.parcelas++; cs.add(r.contrato);
+  }
+  o.contratos = cs.size;
+  for (const k of ['total', 'a_vencer', 'vencidas', 'mensal', 'anual', 'acordo']) o[k] = R2(o[k] || 0);
+  return o;
+}
+/* quanto cada item da prévia soma na carteira: parcelas em aberto daquele contrato/grupo a partir do ano da correção × percentual */
+async function impactoCorrecao(ano, itens) {
+  const rows = await abertas(` and $1::text is not null`, ['x', ATIVOS_B]);
+  const antes = await totalCarteira(rows), ini = `${ano}-01-01`;
+  const impacto = (itens || []).map(it => {
+    const f = +it.atual > 0 ? +it.novo_valor / +it.atual - 1 : 0;
+    let soma = 0, n = 0;
+    for (const r of rows) {
+      if (r.contrato !== it.contrato || r.grupo !== it.grupo || +r.numero < +it.a_partir || r.vencimento < ini) continue;
+      if (it.grupo === 'acordo' && String(r.acordo_id) !== String(it.acordo_id)) continue;
+      soma += (+r.valor || 0) * f; n++;
+    }
+    return { v: R2(soma), n };
+  });
+  return { antes, impacto };
+}
 /* virada do ano: boleto em aberto de parcela que venceu no ano anterior foi feito sem a correção de janeiro.
    Depois que a correção do ano é aplicada (e a partir de 1º de janeiro), o boleto é refeito com o valor corrigido
    (mesma conta da 2ª via: correção + multa + juros, e os 10% se passou de 60 dias) e o antigo é excluído no Asaas. */
@@ -2894,6 +2923,19 @@ export default async (req) => {
     }
     if (p[0] === 'correcao-anual' && real === 'luis') {
       if (p[1] === 'virada' && m === 'POST') return json(await passoVirada(8000));
+      if (p[1] === 'impacto' && m === 'POST') return json(await impactoCorrecao(+body?.ano, body?.itens || []));
+      if (p[1] === 'foto') {
+        await q(`create table if not exists carteira.correcao_fotos(id serial primary key, ano int, momento text, dados jsonb, por text, em timestamptz default now())`);
+        if (m === 'POST') {
+          const ano = +body?.ano, momento = body?.momento === 'depois' ? 'depois' : 'antes';
+          const d = await totalCarteira();
+          await q(`insert into carteira.correcao_fotos(ano, momento, dados, por) values ($1,$2,$3,$4)`, [ano, momento, JSON.stringify(d), conf]);
+          return json(d);
+        }
+        const ano = +url.searchParams.get('ano');
+        const r = await q(`select distinct on (momento) momento, dados, em from carteira.correcao_fotos where ano=$1 order by momento, em desc`, [ano]);
+        return json(Object.fromEntries(r.map(x => [x.momento, { ...x.dados, em: x.em }])));
+      }
       if (p[1] === 'indices' && m === 'GET') return json(await q(`select ano, igpm, aplicado_por, em from carteira.indices_ano order by ano`).catch(() => []));
       if (p[1] === 'previa' && m === 'GET') return json(await previaCorrecao(url.searchParams.get('ano'), url.searchParams.get('igpm') || 0, url.searchParams.get('desde')));
       if (p[1] === 'aplicar' && m === 'POST') return json(await aplicarCorrecao(body.itens || [], real, body.ano));
