@@ -1487,13 +1487,15 @@ async function impactoCorrecao(ano, itens) {
   const antes = await totalCarteira(rows), ini = `${ano}-01-01`;
   const impacto = (itens || []).map(it => {
     const f = +it.atual > 0 ? +it.novo_valor / +it.atual - 1 : 0;
+    const pi = Math.max(0, +it.igpm_pct || 0), pj = Math.max(0, +it.juros_pct || 0), fi = pi + pj > 0 ? pi / (pi + pj) : 1;
     let soma = 0, n = 0;
     for (const r of rows) {
       if (r.contrato !== it.contrato || r.grupo !== it.grupo || +r.numero < +it.a_partir || r.vencimento < ini) continue;
       if (it.grupo === 'acordo' && String(r.acordo_id) !== String(it.acordo_id)) continue;
       soma += (+r.valor || 0) * f; n++;
     }
-    return { v: R2(soma), n };
+    /* separa o que veio do IGP-M e o que veio dos 2% de atraso, na proporção dos percentuais */
+    return { v: R2(soma), vi: R2(soma * fi), vj: R2(soma - R2(soma * fi)), n };
   });
   return { antes, impacto };
 }
@@ -2929,6 +2931,7 @@ export default async (req) => {
         if (m === 'POST') {
           const ano = +body?.ano, momento = body?.momento === 'depois' ? 'depois' : 'antes';
           const d = await totalCarteira();
+          if (momento === 'depois' && body?.partes) { d.parte_igpm = R2(+body.partes.igpm || 0); d.parte_juros = R2(+body.partes.juros || 0); }
           await q(`insert into carteira.correcao_fotos(ano, momento, dados, por) values ($1,$2,$3,$4)`, [ano, momento, JSON.stringify(d), conf]);
           return json(d);
         }
