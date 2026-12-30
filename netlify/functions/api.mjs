@@ -1665,12 +1665,18 @@ async function previaCorrecao(ano, igpm, desde) {
   const emAc = new Set(A.flatMap(a => (a.titulos_origem || []).map(String)));
   const out = [], hoje = hojeBR();
   /* valor atual = o mesmo que o boleto sairia hoje (anual herda a correção de janeiro da mensal; anos sem boleto entram pela tabela) */
-  const alvos = [];
+  /* base = valor que a parcela do ano que fechou tem hoje (a última antes de 1º de janeiro); a do ano novo, sem correção lançada, ainda não tem os anos de tabela */
+  const alvos = [], ANT = {};
   for (const c of cs) for (const grupo of ['mensal', 'anual']) {
-    const al = T.filter(t => t.contrato === c.numero && t.grupo === grupo).sort((a, b) => a.numero - b.numero).find(t => t.vencimento >= `${ano}-01-01`);
-    if (al) alvos.push({ ...al });
+    const ord = T.filter(t => t.contrato === c.numero && t.grupo === grupo).sort((a, b) => a.numero - b.numero);
+    const al = ord.find(t => t.vencimento >= `${ano}-01-01`);
+    if (!al) continue;
+    alvos.push({ ...al });
+    const ant = ord.filter(t => t.vencimento < `${ano}-01-01`).pop();
+    if (ant) { alvos.push({ ...ant }); ANT[al.id] = ant.id; }
   }
-  const VAL = {}; for (const r of await ajustaValores(alvos, { semDiluicao: true })) if (r.valor != null) VAL[r.id] = +r.valor;
+  const VAL0 = {}; for (const r of await ajustaValores(alvos, { semDiluicao: true })) if (r.valor != null) VAL0[r.id] = +r.valor;
+  const VAL = {}; for (const a of alvos) if (VAL0[a.id] != null) VAL[a.id] = ANT[a.id] != null && VAL0[ANT[a.id]] != null ? VAL0[ANT[a.id]] : VAL0[a.id];
   for (const c of cs) {
     const ts = T.filter(t => t.contrato === c.numero);
     const motivosAno = y => {
@@ -2946,6 +2952,27 @@ export default async (req) => {
     }
     if (p[0] === 'correcao-anual' && real === 'luis') {
       if (p[1] === 'virada' && m === 'POST') return json(await passoVirada(8000));
+      if (p[1] === 'reajusta' && m === 'POST') {
+        /* confere as correções do ano já aplicadas contra o valor que a parcela do ano anterior tem hoje; com aplicar=true, acerta o novo_valor */
+        const ano = +body?.ano, aplicar = body?.aplicar === true;
+        const ks = await q(`select id, contrato, grupo, a_partir, igpm_pct, juros_pct, novo_valor from carteira.correcoes where conferente='luis' and obs like $1 and grupo in ('mensal','anual')`, [`Correção anual ${ano}:%`]);
+        const ns = [...new Set(ks.map(k => k.contrato))];
+        const T = await q(`select id, contrato, grupo, numero, total, vencimento::text vencimento, valor_face from carteira.titulos where conferente is null and grupo in ('mensal','anual') and contrato = any($1)`, [ns]);
+        const ants = [];
+        for (const k of ks) { const a = T.filter(t => t.contrato === k.contrato && t.grupo === k.grupo && t.vencimento < `${ano}-01-01`).sort((x, y) => x.numero - y.numero).pop(); if (a) { ants.push({ ...a }); k._ant = a.id; } }
+        const V = {}; for (const r of await ajustaValores(ants, { semDiluicao: true })) if (r.valor != null) V[r.id] = +r.valor;
+        const out = [];
+        for (const k of ks) {
+          const base = V[k._ant]; if (base == null) continue;
+          const certo = R2(base * (1 + (+k.igpm_pct + +k.juros_pct) / 100));
+          if (Math.abs(certo - +k.novo_valor) > 0.01) {
+            out.push({ contrato: k.contrato, grupo: k.grupo, a_partir: k.a_partir, base, gravado: +k.novo_valor, certo });
+            if (aplicar) await q(`update carteira.correcoes set novo_valor=$2 where id=$1`, [k.id, certo]);
+          }
+        }
+        if (aplicar && out.length) await log(conf, 'correcao_anual_reajuste', { ano, itens: out });
+        return json({ ano, conferidas: ks.length, diferentes: out.length, itens: out, aplicado: aplicar });
+      }
       if (p[1] === 'relatorio' && m === 'GET') {
         /* relatório gerencial da correção do ano (para a FCA): carteira antes e depois, parte do IGP-M e dos 2%, contratos, boletos retirados, propostas desfeitas */
         const ano = +url.searchParams.get('ano');
