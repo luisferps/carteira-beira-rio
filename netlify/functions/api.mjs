@@ -1154,6 +1154,9 @@ async function ajustaValores(rows, opts = {}) {
     const dd = String(m0?.vencimento || '2000-01-10').slice(8, 10), anosFm = new Set(fm.map(x => +String(x.data).slice(0, 4)));
     const ca = [...fm.filter(x => x.data)]; for (const y in FATOR_ANO_S) if (+y > y0 && !anosFm.has(+y)) ca.push({ data: `${y}-01-${dd}`, f: FATOR_ANO_S[y] });
     const fa = {}; for (const x of ca.sort((a, b) => String(a.data).localeCompare(String(b.data)))) { const y = +String(x.data).slice(0, 4); if (!(y in fa)) fa[y] = x.f; }
+    /* correção anual já aplicada: a dívida em atraso corrige (IGP-M + 2%) — menos contrato com menos de 12 meses na virada */
+    { const as = String(Cs.find(c => c.numero === n)?.assin || '').slice(0, 10);
+      for (const y in FATOR_DIV) if (!(y in fa) && as && `${+as.slice(0, 4) + 1}${as.slice(4)}` <= `${y}-01-01`) fa[y] = FATOR_DIV[y]; }
     ctx[n] = { ts, ks, fm, sem, dil, fa };
   }
   for (const r of rows) {
@@ -1304,7 +1307,7 @@ function compoAtraso(v, venc, ate, corr = true, fa = null, isento = false) {
   if (isento) return { principal: R2(v), correcao: 0, multa: 0, juros: 0, dias, isento: true };
   const mu = dias ? v * .02 : 0; let pr = v, ju = 0, co = 0, cur = venc;
   const cresce = d2 => { const d = Math.max(0, Math.round((new Date(d2) - new Date(cur)) / 864e5)); ju += pr * (Math.pow(1.01, d / 30) - 1); cur = d2; };
-  if (dias && corr) for (let y = +venc.slice(0, 4) + 1; y <= +ate.slice(0, 4) + 1; y++) { let dj = `${y}-01-01`; if (dj > ate) { if (!FATOR_DIV[y]) break; dj = ate; /* correção do ano já aplicada antes da virada: vale na hora */ } const f = (fa && fa[y]) || FATOR_ANO_S[y] || FATOR_DIV[y] || 1; cresce(dj); co += (v + co + mu + ju) * (f - 1); pr *= f; }
+  if (dias && corr) for (let y = +venc.slice(0, 4) + 1; y <= +ate.slice(0, 4) + 1; y++) { let dj = `${y}-01-01`; if (dj > ate) { if (!FATOR_DIV[y]) break; dj = ate; /* correção do ano já aplicada antes da virada: vale na hora */ } const f = (fa && fa[y]) || FATOR_ANO_S[y] || (fa ? 1 : FATOR_DIV[y]) || 1; cresce(dj); co += (v + co + mu + ju) * (f - 1); pr *= f; }
   if (dias) cresce(ate);
   return { principal: R2(v), correcao: R2(co), multa: R2(mu), juros: R2(ju), dias };
 }
@@ -1478,7 +1481,23 @@ async function totalCarteira(rows) {
     o.total += v; o[r.vencimento < hoje ? 'vencidas' : 'a_vencer'] += v; o[r.grupo] = (o[r.grupo] || 0) + v; o.parcelas++; cs.add(r.contrato);
   }
   o.contratos = cs.size;
+  /* parcelas vencidas (mensal/anual) também corrigem: valor × fator do contrato no ano da correção aplicada (acordo e contrato com menos de 12 meses não) */
+  await carregaIndices();
+  const Y = Math.max(0, ...Object.keys(FATOR_DIV).map(Number));
+  if (Y) {
+    const [ix] = await q(`select igpm from carteira.indices_ano where ano=$1`, [Y]);
+    const ig = Math.max(0, +ix?.igpm || 0) / 100;
+    let ci = 0, cj = 0;
+    for (const r of rows) {
+      if (r.grupo === 'acordo' || !(r.vencimento < hoje) || !(r.vencimento < `${Y}-01-01`)) continue;
+      const f = r._fa && r._fa[Y]; const v = +r.valor || 0; if (!f || !(v > 0)) continue;
+      const tot = v * (f - 1), pi = Math.min(tot, v * ig); ci += pi; cj += tot - pi;
+    }
+    o.ano_correcao = Y; o.corr_venc_igpm = R2(ci); o.corr_venc_juros = R2(cj);
+    o.vencidas_corrigidas = R2(o.vencidas + ci + cj);
+  }
   for (const k of ['total', 'a_vencer', 'vencidas', 'mensal', 'anual', 'acordo']) o[k] = R2(o[k] || 0);
+  o.total_corrigido = R2(o.a_vencer + (o.vencidas_corrigidas ?? o.vencidas));
   return o;
 }
 /* quanto cada item da prévia soma na carteira: parcelas em aberto daquele contrato/grupo a partir do ano da correção × percentual */
@@ -2953,6 +2972,13 @@ export default async (req) => {
           return json(d);
         }
         const ano = +url.searchParams.get('ano');
+        if (url.searchParams.get('refaz_depois') === '1') {
+          const [dep] = await q(`select id, dados from carteira.correcao_fotos where ano=$1 and momento='depois' order by em desc limit 1`, [ano]);
+          if (dep) { const t = await totalCarteira();
+            const add = { ano_correcao: t.ano_correcao, corr_venc_igpm: t.corr_venc_igpm, corr_venc_juros: t.corr_venc_juros, vencidas_corrigidas: R2(+dep.dados.vencidas + t.corr_venc_igpm + t.corr_venc_juros) };
+            add.total_corrigido = R2(+dep.dados.a_vencer + add.vencidas_corrigidas);
+            await q(`update carteira.correcao_fotos set dados = dados || $2::jsonb where id=$1`, [dep.id, JSON.stringify(add)]); }
+        }
         const r = await q(`select distinct on (momento) momento, dados, em from carteira.correcao_fotos where ano=$1 order by momento, em desc`, [ano]);
         return json(Object.fromEntries(r.map(x => [x.momento, { ...x.dados, em: x.em }])));
       }
