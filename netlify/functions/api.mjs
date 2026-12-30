@@ -1502,6 +1502,7 @@ async function impactoCorrecao(ano, itens) {
 /* virada do ano: boleto em aberto de parcela que venceu no ano anterior foi feito sem a correção de janeiro.
    Depois que a correção do ano é aplicada (e a partir de 1º de janeiro), o boleto é refeito com o valor corrigido
    (mesma conta da 2ª via: correção + multa + juros, e os 10% se passou de 60 dias) e o antigo é excluído no Asaas. */
+const REFAZ_BOLETOS_VIRADA = false;
 export async function passoVirada(limiteMs = 8000) {
   await garanteBoletos(); await carregaIndices(true);
   const hoje = hojeBR(), Y = +hoje.slice(0, 4);
@@ -1514,6 +1515,8 @@ export async function passoVirada(limiteMs = 8000) {
     if (x.ok) propostas.desfeitas.push(pr.contrato + ' ' + (pr.termo || '')); else propostas.pagas.push(pr.contrato + ' ' + (pr.termo || '') + ': ' + x.erro);
   }
   if (propostas.desfeitas.length || propostas.pagas.length) await log('automatico', 'virada_propostas', { ano: Y, ...propostas });
+  /* Luis 30/12/2026: a correção só atualiza os valores; os boletos não são refeitos sozinhos — a secretária emite pelo sistema (já sai com o valor novo) */
+  if (!REFAZ_BOLETOS_VIRADA) return { ano: Y, pendentes: 0, refeitos: 0, erros: [], propostas, boletos: 'não refaz (emissão manual)' };
   const r = await q(`select b.id_asaas, b.tipo, b.composicao, t.id titulo_id, t.contrato from carteira.boletos b join carteira.titulos t on t.id=b.titulo_id
       where t.grupo in ('mensal','anual') and b.tipo in ('parcela','segunda_via','cobranca') and b.status = any($1)
         and t.vencimento < make_date($2,1,1) and coalesce((b.dados->>'dateCreated')::date, b.criado_em::date) < make_date($2,1,1)
