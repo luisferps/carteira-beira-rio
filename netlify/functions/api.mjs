@@ -1304,7 +1304,7 @@ function compoAtraso(v, venc, ate, corr = true, fa = null, isento = false) {
   if (isento) return { principal: R2(v), correcao: 0, multa: 0, juros: 0, dias, isento: true };
   const mu = dias ? v * .02 : 0; let pr = v, ju = 0, co = 0, cur = venc;
   const cresce = d2 => { const d = Math.max(0, Math.round((new Date(d2) - new Date(cur)) / 864e5)); ju += pr * (Math.pow(1.01, d / 30) - 1); cur = d2; };
-  if (dias && corr) for (let y = +venc.slice(0, 4) + 1; y <= +ate.slice(0, 4); y++) { const dj = `${y}-01-01`; if (dj > ate) break; const f = (fa && fa[y]) || FATOR_ANO_S[y] || FATOR_DIV[y] || 1; cresce(dj); co += (v + co + mu + ju) * (f - 1); pr *= f; }
+  if (dias && corr) for (let y = +venc.slice(0, 4) + 1; y <= +ate.slice(0, 4) + 1; y++) { let dj = `${y}-01-01`; if (dj > ate) { if (!FATOR_DIV[y]) break; dj = ate; /* correção do ano já aplicada antes da virada: vale na hora */ } const f = (fa && fa[y]) || FATOR_ANO_S[y] || FATOR_DIV[y] || 1; cresce(dj); co += (v + co + mu + ju) * (f - 1); pr *= f; }
   if (dias) cresce(ate);
   return { principal: R2(v), correcao: R2(co), multa: R2(mu), juros: R2(ju), dias };
 }
@@ -1502,43 +1502,41 @@ async function impactoCorrecao(ano, itens) {
 /* virada do ano: boleto em aberto de parcela que venceu no ano anterior foi feito sem a correção de janeiro.
    Depois que a correção do ano é aplicada (e a partir de 1º de janeiro), o boleto é refeito com o valor corrigido
    (mesma conta da 2ª via: correção + multa + juros, e os 10% se passou de 60 dias) e o antigo é excluído no Asaas. */
-const REFAZ_BOLETOS_VIRADA = false;
+/* Correção anual aplicada (Luis 30/12/2026): vale na hora, não espera a virada.
+   - propostas (acordo não efetivado) feitas antes da correção são desfeitas; proposta com boleto pago não é desfeita (vira acordo sozinha);
+   - boletos em aberto de parcelas mensais/anuais ATRASADAS, feitos antes da correção, são excluídos no Asaas e NÃO são reemitidos
+     (a dívida já está com a correção; a secretária emite pelo sistema, com o valor novo). Acordos não são mexidos. */
 export async function passoVirada(limiteMs = 8000) {
   await garanteBoletos(); await carregaIndices(true);
-  const hoje = hojeBR(), Y = +hoje.slice(0, 4);
-  if (!FATOR_DIV[Y]) return { aguardando: `correção anual de ${Y} ainda não aplicada` };
-  /* proposta (acordo ainda não efetivado) feita no ano anterior não passa da virada: é desfeita e, se o cliente quiser, faz outro acordo.
-     Proposta com boleto já pago não é desfeita (vira acordo sozinha) e fica avisada. */
+  const hoje = hojeBR(), y0 = +hoje.slice(0, 4);
+  const Y = FATOR_DIV[y0 + 1] ? y0 + 1 : y0;
+  const [ix] = await q(`select ano, em from carteira.indices_ano where ano=$1`, [Y]);
+  if (!ix) return { aguardando: `correção anual de ${Y} ainda não aplicada` };
   const propostas = { desfeitas: [], pagas: [] };
-  for (const pr of await q(`select id, contrato, dados->>'termo' termo from carteira.propostas where conferente='luis' and coalesce(dados->>'data_acordo','') < $1`, [`${Y}-01-01`])) {
-    const x = await apagaProposta(pr.id, 'luis', `virada de ${Y}: proposta não efetivada até 31/12`).catch(e => ({ erro: e.message }));
+  for (const pr of await q(`select id, contrato, dados->>'termo' termo from carteira.propostas where conferente='luis' and criado_em < $1`, [ix.em])) {
+    const x = await apagaProposta(pr.id, 'luis', `correção anual ${Y}: proposta não efetivada antes da correção`).catch(e => ({ erro: e.message }));
     if (x.ok) propostas.desfeitas.push(pr.contrato + ' ' + (pr.termo || '')); else propostas.pagas.push(pr.contrato + ' ' + (pr.termo || '') + ': ' + x.erro);
   }
   if (propostas.desfeitas.length || propostas.pagas.length) await log('automatico', 'virada_propostas', { ano: Y, ...propostas });
-  /* Luis 30/12/2026: a correção só atualiza os valores; os boletos não são refeitos sozinhos — a secretária emite pelo sistema (já sai com o valor novo) */
-  if (!REFAZ_BOLETOS_VIRADA) return { ano: Y, pendentes: 0, refeitos: 0, erros: [], propostas, boletos: 'não refaz (emissão manual)' };
-  const r = await q(`select b.id_asaas, b.tipo, b.composicao, t.id titulo_id, t.contrato from carteira.boletos b join carteira.titulos t on t.id=b.titulo_id
+  const r = await q(`select b.id_asaas, b.tipo, t.id titulo_id, t.contrato, t.rotulo from carteira.boletos b join carteira.titulos t on t.id=b.titulo_id
       where t.grupo in ('mensal','anual') and b.tipo in ('parcela','segunda_via','cobranca') and b.status = any($1)
-        and t.vencimento < make_date($2,1,1) and coalesce((b.dados->>'dateCreated')::date, b.criado_em::date) < make_date($2,1,1)
+        and t.vencimento < $2::date and b.criado_em < $3
         and not exists (select 1 from carteira.pagamentos g where g.titulo_id=t.id and g.conferente='luis')
         and not exists (select 1 from carteira.acordos a where a.contrato=t.contrato and a.conferente='luis' and t.id = any(a.titulos_origem))
         and not exists (select 1 from carteira.propostas pr where pr.contrato=t.contrato and pr.conferente='luis' and pr.dados->'titulos_origem' @> to_jsonb(t.id))
-        and not exists (select 1 from carteira.conferencia_titulo s where s.titulo_id=t.id and s.conferente='luis' and s.situacao='cancelada')
-      order by t.vencimento`, [ATIVOS_B, Y]);
+      order by t.vencimento`, [ATIVOS_B, hoje, ix.em]);
   const t0 = Date.now(), out = [];
   for (const b of r) {
     if (Date.now() - t0 > limiteMs) break;
-    /* boleto que já tinha saído sem os 10% de propósito (renegociação) continua sem */
-    const semCobranca = !!(b.composicao && !(+b.composicao.cobranca > 0) && +b.composicao.dias > 60);
     try {
       const g0 = await asaas('/payments/' + b.id_asaas).catch(() => null);
       if (g0 && (g0.deleted || !ATIVOS_B.includes(g0.status))) { await gravaBoleto(g0, {}); continue; }
-      const x = await segundaVia(b.titulo_id, hoje, 'automatico', { motivo: `Correção anual ${Y}: boleto refeito com o valor corrigido`, semCobranca });
-      out.push(x.ok ? { contrato: b.contrato, antigo: b.id_asaas, novo: x.novo, valor: x.valor } : { contrato: b.contrato, antigo: b.id_asaas, erro: x.erro });
-    } catch (e) { out.push({ contrato: b.contrato, antigo: b.id_asaas, erro: e.message }); }
+      await excluirBoleto(b.id_asaas, 'automatico', `Correção anual ${Y}: boleto com valor antigo retirado (emitir de novo pelo sistema, já corrigido)`);
+      out.push({ contrato: b.contrato, parcela: b.rotulo, excluido: b.id_asaas });
+    } catch (e) { out.push({ contrato: b.contrato, parcela: b.rotulo, antigo: b.id_asaas, erro: e.message }); }
   }
-  if (out.length) await log('automatico', 'virada_boletos', { ano: Y, itens: out });
-  return { ano: Y, pendentes: r.length, refeitos: out.filter(x => x.novo).length, erros: out.filter(x => x.erro), propostas };
+  if (out.length) await log('automatico', 'virada_boletos_excluidos', { ano: Y, itens: out });
+  return { ano: Y, pendentes: r.length, excluidos: out.filter(x => x.excluido).length, erros: out.filter(x => x.erro), propostas };
 }
 export async function rodaCobranca60(limiteMs = 15000) {
   await garanteAuto(); await garanteBoletos();
@@ -1766,7 +1764,7 @@ async function aplicarCorrecao(itens, conf, ano) {
   }
   await log(conf, 'correcao_anual', { ano, qtd: out.filter(x => x.id).length });
   let virada = null;
-  if (hojeBR() >= `${ano}-01-01`) { try { virada = await passoVirada(8000); } catch (e) { virada = { erro: e.message }; } }
+  try { virada = await passoVirada(6000); } catch (e) { virada = { erro: e.message }; }
   if (virada) out.push({ virada });
   return out;
 }
