@@ -1627,7 +1627,8 @@ async function previaCorrecao(ano, igpm, desde) {
   ano = +ano; igpm = +igpm; desde = ano;
   if (!Number.isInteger(ano) || ano < 2000 || ano > 2099 || !Number.isFinite(igpm)) return [];
   const cs = await q(`select c.numero, c.quadra, c.lote, c.data_assinatura::text assin,
-      coalesce((select nullif(string_agg(x->>'nome', ' e ' order by o), '') from jsonb_array_elements(case when jsonb_typeof(c.compradores)='array' then c.compradores else '[]'::jsonb end) with ordinality as j(x,o)), c.nome_planilha) titular
+      coalesce((select nullif(e.dados->>'novos_titulares','') from carteira.eventos e where e.contrato=c.numero and e.conferente='luis' and e.tipo='cessao' and coalesce(e.dados->>'novos_titulares','')<>'' order by e.data desc nulls last, e.id desc limit 1),
+        (select nullif(string_agg(x->>'nome', ' e ' order by o), '') from jsonb_array_elements(case when jsonb_typeof(c.compradores)='array' then c.compradores else '[]'::jsonb end) with ordinality as j(x,o)), c.nome_planilha) titular
     from carteira.contratos c
     where exists (select 1 from carteira.fechamentos f where f.contrato=c.numero and f.conferente='luis')
       and not exists (select 1 from carteira.eventos e where e.contrato=c.numero and e.conferente='luis' and e.tipo='encerramento')
@@ -2926,6 +2927,21 @@ export default async (req) => {
     }
     if (p[0] === 'correcao-anual' && real === 'luis') {
       if (p[1] === 'virada' && m === 'POST') return json(await passoVirada(8000));
+      if (p[1] === 'relatorio' && m === 'GET') {
+        /* relatório gerencial da correção do ano (para a FCA): carteira antes e depois, parte do IGP-M e dos 2%, contratos, boletos retirados, propostas desfeitas */
+        const ano = +url.searchParams.get('ano');
+        await q(`create table if not exists carteira.correcao_fotos(id serial primary key, ano int, momento text, dados jsonb, por text, em timestamptz default now())`);
+        const fotos = Object.fromEntries((await q(`select distinct on (momento) momento, dados, em from carteira.correcao_fotos where ano=$1 order by momento, em desc`, [ano])).map(x => [x.momento, { ...x.dados, em: x.em }]));
+        const [ix] = await q(`select ano, igpm, aplicado_por, em from carteira.indices_ano where ano=$1`, [ano]).catch(() => []);
+        const cs = await q(`select contrato, grupo, igpm_pct, juros_pct from carteira.correcoes where conferente='luis' and obs like $1`, [`Correção anual ${ano}:%`]);
+        const porC = {}; for (const c of cs) { const o = porC[c.contrato] = porC[c.contrato] || { j: false }; if (+c.juros_pct > 0) o.j = true; }
+        const hs = await q(`select acao, detalhe from carteira.historico where acao in ('virada_boletos_excluidos','virada_propostas') and (detalhe->>'ano')::int=$1`, [ano]);
+        const bol = hs.filter(h => h.acao === 'virada_boletos_excluidos').flatMap(h => (h.detalhe.itens || []).filter(i => i.excluido));
+        const prop = [...new Set(hs.filter(h => h.acao === 'virada_propostas').flatMap(h => h.detalhe.desfeitas || []))];
+        return json({ ano, indice: ix || null, fotos, contratos: Object.keys(porC).length, com2: Object.values(porC).filter(o => o.j).length,
+          linhas: { mensal: cs.filter(c => c.grupo === 'mensal').length, anual: cs.filter(c => c.grupo === 'anual').length, acordo: cs.filter(c => c.grupo === 'acordo').length },
+          boletos_retirados: bol.length, propostas_desfeitas: prop });
+      }
       if (p[1] === 'impacto' && m === 'POST') return json(await impactoCorrecao(+body?.ano, body?.itens || []));
       if (p[1] === 'foto') {
         await q(`create table if not exists carteira.correcao_fotos(id serial primary key, ano int, momento text, dados jsonb, por text, em timestamptz default now())`);
