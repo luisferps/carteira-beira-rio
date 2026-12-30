@@ -2999,6 +2999,23 @@ export default async (req) => {
           return json(d);
         }
         const ano = +url.searchParams.get('ano');
+        if (url.searchParams.get('ajusta_depois') === '1') {
+          /* soma no retrato de depois o que o acerto das correções (reajusta) mudou nas parcelas a vencer */
+          const [dep] = await q(`select id, dados from carteira.correcao_fotos where ano=$1 and momento='depois' order by em desc limit 1`, [ano]);
+          const hs = await q(`select detalhe from carteira.historico where acao='correcao_anual_reajuste' and (detalhe->>'ano')::int=$1`, [ano]);
+          if (dep && hs.length && !dep.dados.reajuste_somado) {
+            const rows = await abertas(` and $1::text is not null`, ['x', ATIVOS_B]); let di = 0, dj = 0;
+            const [ix] = await q(`select igpm from carteira.indices_ano where ano=$1`, [ano]); const ig = +ix?.igpm || 0;
+            for (const h of hs) for (const it of h.detalhe.itens || []) {
+              const n = rows.filter(r => r.contrato === it.contrato && r.grupo === it.grupo && +r.numero >= +it.a_partir && r.vencimento >= `${ano}-01-01`).length;
+              const d = (it.certo - it.gravado) * n, pct = it.certo / it.base - 1, fi = pct > 0 ? Math.min(1, ig / 100 / pct) : 1;
+              di += d * fi; dj += d * (1 - fi);
+            }
+            const add = { a_vencer: R2(+dep.dados.a_vencer + di + dj), total: R2(+dep.dados.total + di + dj), parte_igpm: R2(+(dep.dados.parte_igpm || 0) + di), parte_juros: R2(+(dep.dados.parte_juros || 0) + dj), reajuste_somado: R2(di + dj) };
+            add.total_corrigido = R2(add.a_vencer + +(dep.dados.vencidas_corrigidas ?? dep.dados.vencidas));
+            await q(`update carteira.correcao_fotos set dados = dados || $2::jsonb where id=$1`, [dep.id, JSON.stringify(add)]);
+          }
+        }
         if (url.searchParams.get('refaz_depois') === '1') {
           const [dep] = await q(`select id, dados from carteira.correcao_fotos where ano=$1 and momento='depois' order by em desc limit 1`, [ano]);
           if (dep) { const t = await totalCarteira();
